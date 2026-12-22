@@ -1,3 +1,4 @@
+// Modified by CSwarm from Anthemy/codex-swarm.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -224,6 +225,8 @@ describe("v0.4.1 transport, spec replay fork, sibling KV cache, and worker capab
   let coordCaller: Extract<CallerContext, { role: "coordinator" }>;
 
   beforeEach(() => {
+    vi.stubEnv("CODEX_SWARM_WORKER_MCP_ALLOWLIST", "");
+    vi.stubEnv("CODEX_SWARM_WORKER_NETWORK_ALLOWLIST", "");
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "swarm-v041-tf-"));
     repoDir = path.join(tmpDir, "repo");
     codexHome = path.join(tmpDir, "codex-home");
@@ -612,87 +615,98 @@ describe("v0.4.1 transport, spec replay fork, sibling KV cache, and worker capab
     expect(headerSample.startsWith("[swarm initial assignment #9 for @hud]")).toBe(true);
   });
 
-  it("inherits configured MCP and plugin capabilities by default, supports per-member restriction, and retries failed config/read", async () => {
+  it("blocks on failed config/read, then applies only host-approved requested capabilities across a restart", async () => {
     expect(DEFAULT_WORKER_MCP_ALLOWLIST).toEqual([]);
+    vi.stubEnv("CODEX_SWARM_WORKER_MCP_ALLOWLIST", "node_repl,swarm,swarm_direct");
 
     const parsed = parseSwarmToolInput({
       action: "add",
       members: [
-        { name: "plain", brief: "Inherit Codex capabilities.", owned_paths: ["src/plain/**"] },
+        { name: "plain", brief: "Use default worker capabilities.", owned_paths: ["src/plain/**"] },
         { name: "repl", brief: "Restrict capabilities to node_repl.", owned_paths: ["src/repl/**"], mcp_allowlist: ["node_repl", "swarm", "swarm_direct"] }
       ]
     });
     expect(parsed.members?.[1]?.mcp_allowlist).toEqual(["node_repl", "swarm", "swarm_direct"]);
 
-    // 1. A failed config/read still emits only the safety override for swarm and does not stick.
+    // No template, fork or model work can start after a failed read.
     appServer.failConfigReadRemaining = 1;
-    await manager.handleSwarmTool(coordCaller, {
+    await expect(manager.handleSwarmTool(coordCaller, {
       action: "add",
       name: "first",
       brief: "First worker during transient config/read error."
+    })).rejects.toMatchObject({
+      code: "APP_SERVER_RPC_ERROR",
+      details: { reason: "WORKER_CONFIG_UNAVAILABLE" }
     });
-    const firstCfg = (
-      appServer.calls.find((c) => c.method === "thread/fork")!.params as {
-        config: Record<string, unknown>;
-      }
-    ).config;
-    expect(firstCfg["mcp_servers.swarm.enabled"]).toBe(false);
-    expect(firstCfg).not.toHaveProperty("mcp_servers.swarm_direct.enabled");
-    expect(firstCfg).not.toHaveProperty("features.multi_agent");
-    expect(firstCfg).not.toHaveProperty("features.multi_agent_v2");
-    expect(firstCfg).not.toHaveProperty("features.omit_skill_descriptions");
+    expect(appServer.calls.some((c) => ["thread/start", "thread/fork", "turn/start"].includes(c.method))).toBe(false);
 
-    // 2. Subsequent call retries config/read. The plain worker inherits configured capabilities.
     const res = await manager.handleSwarmTool(coordCaller, {
       action: "add",
       members: [
-        { name: "plain", brief: "Inherit configured Codex tools.", owned_paths: ["src/plain/**"] },
+        { name: "plain", brief: "Use default worker tools.", owned_paths: ["src/plain/**"] },
         { name: "repl", brief: "Allow only node_repl.", owned_paths: ["src/repl/**"], mcp_allowlist: ["node_repl", "swarm", "swarm_direct"] }
       ]
     });
     if (!("added" in res)) throw new Error("expected added");
-    expect(appServer.calls.filter((c) => c.method === "config/read")).toHaveLength(2);
+    for (const read of appServer.calls.filter((c) => c.method === "config/read")) {
+      expect(read.params).toMatchObject({ cwd: fs.realpathSync.native(repoDir) });
+    }
+    expect(appServer.calls.find((c) => c.method === "thread/start")?.params).toMatchObject({
+      sandbox: "read-only",
+      config: {
+        "mcp_servers.node_repl.enabled": false,
+        "plugins._default.enabled": false,
+        "features.plugins": false,
+        "sandbox_workspace_write.network_access": false,
+        web_search: "disabled"
+      }
+    });
 
     const startCalls = appServer.calls.filter((c) => c.method === "thread/fork");
-    const plainCfg = (startCalls[1]!.params as { config: Record<string, unknown> }).config;
-    const replCfg = (startCalls[2]!.params as { config: Record<string, unknown> }).config;
+    const plainCfg = (startCalls[0]!.params as { config: Record<string, unknown> }).config;
+    const replCfg = (startCalls[1]!.params as { config: Record<string, unknown> }).config;
 
-    expect(plainCfg).not.toHaveProperty("mcp_servers.node_repl.enabled");
-    expect(plainCfg).not.toHaveProperty("mcp_servers.extra_tool.enabled");
-    expect(plainCfg).not.toHaveProperty("plugins.browser@openai-bundled.enabled");
+    expect(plainCfg["mcp_servers.node_repl.enabled"]).toBe(false);
+    expect(plainCfg["mcp_servers.extra_tool.enabled"]).toBe(false);
+    expect(plainCfg["plugins.browser@openai-bundled.enabled"]).toBe(false);
+    expect(plainCfg["features.apps"]).toBe(false);
+    expect(plainCfg["features.plugins"]).toBe(false);
+    expect(plainCfg["features.skill_mcp_dependency_install"]).toBe(false);
+    expect(plainCfg["agents.enabled"]).toBe(false);
+    expect(plainCfg.web_search).toBe("disabled");
     expect(plainCfg["mcp_servers.swarm.enabled"]).toBe(false);
     expect(plainCfg["mcp_servers.swarm_direct.enabled"]).toBe(false);
     const settingsCalls = appServer.calls.filter((call) => call.method === "thread/settings/update");
     expect(settingsCalls[0]?.params).toMatchObject({
-      sandboxPolicy: { networkAccess: true }
+      sandboxPolicy: { networkAccess: false }
     });
     expect(settingsCalls[1]?.params).toMatchObject({
-      sandboxPolicy: { networkAccess: true }
+      sandboxPolicy: { networkAccess: false }
     });
     const scoutResult = await manager.handleSwarmTool(coordCaller, {
       action: "add",
       name: "scout",
-      brief: "Check that a read-only worker can use network tools."
+      brief: "Check that a read-only worker defaults to offline."
     });
     if (!("added" in scoutResult)) throw new Error("expected scout worker output");
     const scoutSettings = appServer.calls.filter((call) => call.method === "thread/settings/update").at(-1);
     expect(scoutResult.added[0]?.sandbox).toBe("read-only");
     expect(scoutSettings?.params).toMatchObject({
       threadId: scoutResult.added[0]?.thread_id,
-      sandboxPolicy: { type: "readOnly", networkAccess: true }
+      sandboxPolicy: { type: "readOnly", networkAccess: false }
     });
 
-    // An explicit per-member allowlist opts back into the restricted worker profile.
+    // Only the explicitly requested and host-approved server is preserved.
     expect(replCfg["mcp_servers.extra_tool.enabled"]).toBe(false);
     expect(replCfg["plugins.browser@openai-bundled.enabled"]).toBe(false);
     expect(replCfg["features.multi_agent"]).toBe(false);
     expect(replCfg["features.multi_agent_v2"]).toBe(false);
     expect(replCfg["features.omit_skill_descriptions"]).toBe(true);
-    expect(replCfg).not.toHaveProperty("mcp_servers.node_repl.enabled");
+    expect(replCfg["mcp_servers.node_repl.enabled"]).toBeUndefined();
     expect(replCfg["mcp_servers.swarm.enabled"]).toBe(false);
     expect(replCfg["mcp_servers.swarm_direct.enabled"]).toBe(false);
 
-    // 3. Resume preserves per-member allowlist without SQLite schema changes
+    // Retain the request in SQLite, but never carry old host grants across resumes.
     const swarmId = res.swarm_id;
     const replMember = res.added.find((m) => m.name === "repl")!;
     const persistedReplMember = store.getMemberByInstanceId(swarmId, replMember.instance_id)!;
@@ -703,6 +717,16 @@ describe("v0.4.1 transport, spec replay fork, sibling KV cache, and worker capab
       lastErrorCode: "usageLimitExceeded",
       lastErrorMessage: "Quota exceeded"
     });
+    const beforeResume = appServer.calls.length;
+    appServer.failConfigReadRemaining = 1;
+    await expect(manager.handleSwarmTool(coordCaller, {
+      action: "model",
+      name: "repl",
+      model: "gpt-6.2-sol-mini"
+    })).rejects.toMatchObject({ details: { reason: "WORKER_CONFIG_UNAVAILABLE" } });
+    expect(appServer.calls.slice(beforeResume).some((c) =>
+      ["thread/resume", "turn/start"].includes(c.method)
+    )).toBe(false);
     await manager.handleSwarmTool(coordCaller, {
       action: "model",
       name: "repl",
@@ -714,20 +738,137 @@ describe("v0.4.1 transport, spec replay fork, sibling KV cache, and worker capab
     const inheritedResumeCfg = (appServer.calls.filter((c) => c.method === "thread/resume").at(-1)!.params as {
       config: Record<string, unknown>;
     }).config;
-    expect(inheritedResumeCfg).not.toHaveProperty("mcp_servers.node_repl.enabled");
-    expect(inheritedResumeCfg).not.toHaveProperty("plugins.browser@openai-bundled.enabled");
-    expect(inheritedResumeCfg).not.toHaveProperty("features.multi_agent");
+    expect(inheritedResumeCfg["mcp_servers.node_repl.enabled"]).toBe(false);
+    expect(inheritedResumeCfg["plugins.browser@openai-bundled.enabled"]).toBe(false);
+    expect(inheritedResumeCfg["features.multi_agent"]).toBe(false);
 
     await restartedTransport.resume(store.getSwarm(swarmId)!, persistedReplMember);
     const resumeCall = appServer.calls.filter((c) => c.method === "thread/resume").at(-1);
     expect(resumeCall).toBeDefined();
     const resumeCfg = (resumeCall!.params as { config: Record<string, unknown> }).config;
-    expect(resumeCfg).not.toHaveProperty("mcp_servers.node_repl.enabled");
+    expect(resumeCfg["mcp_servers.node_repl.enabled"]).toBeUndefined();
     expect(resumeCfg["mcp_servers.extra_tool.enabled"]).toBe(false);
     expect(resumeCfg["plugins.browser@openai-bundled.enabled"]).toBe(false);
     expect(resumeCfg["features.multi_agent"]).toBe(false);
     expect(resumeCfg["mcp_servers.swarm.enabled"]).toBe(false);
     expect(resumeCfg["mcp_servers.swarm_direct.enabled"]).toBe(false);
+    vi.stubEnv("CODEX_SWARM_WORKER_MCP_ALLOWLIST", "");
+    appServer.mcpServers.new_tool = {};
+    await restartedTransport.resume(store.getSwarm(swarmId)!, persistedReplMember);
+    expect(appServer.calls.filter((c) => c.method === "thread/resume").at(-1)?.params).toMatchObject({
+      config: {
+        "mcp_servers.node_repl.enabled": false,
+        "mcp_servers.new_tool.enabled": false
+      }
+    });
+  });
+
+  it("scopes network grants by exact worker name and does not copy grants to a sibling fork", async () => {
+    vi.stubEnv("CODEX_SWARM_WORKER_NETWORK_ALLOWLIST", " *, scout,build ");
+    vi.stubEnv("CODEX_SWARM_WORKER_MCP_ALLOWLIST", "node_repl");
+    const added = await manager.handleSwarmTool(coordCaller, {
+      action: "add",
+      name: "scout",
+      brief: "Survey references.",
+      mcp_allowlist: ["node_repl"]
+    });
+    if (!("added" in added)) throw new Error("expected add result");
+    const parent = added.added[0]!;
+    expect(appServer.calls.find((call) => call.method === "thread/settings/update")?.params)
+      .toMatchObject({ threadId: parent.thread_id, sandboxPolicy: { type: "readOnly", networkAccess: true } });
+    const initialFork = appServer.calls.find((call) => call.method === "thread/fork")!.params as {
+      config: Record<string, unknown>;
+    };
+    expect(initialFork.config.web_search).toBeUndefined();
+    expect(initialFork.config["sandbox_workspace_write.network_access"]).toBe(true);
+    expect(initialFork.config["mcp_servers.node_repl.enabled"]).toBeUndefined();
+
+    store.updateMemberRuntime(added.swarm_id, parent.instance_id, {
+      runState: "waiting", activeTurnId: null, lastCompletedTurnId: "turn-1"
+    });
+    await manager.handleSwarmTool(coordCaller, {
+      action: "add", name: "scout-copy", fork: "scout", sandbox: "workspace-write", brief: "Check notes."
+    });
+    expect(appServer.calls.filter((call) => call.method === "thread/fork").at(-1)?.params).toMatchObject({
+      threadId: parent.thread_id,
+      config: {
+        "sandbox_workspace_write.network_access": false,
+        "mcp_servers.node_repl.enabled": false,
+        web_search: "disabled"
+      }
+    });
+    expect(appServer.calls.filter((call) => call.method === "thread/settings/update").at(-1)?.params)
+      .toMatchObject({ sandboxPolicy: { type: "workspaceWrite", networkAccess: false } });
+
+    const transport = new WorkerTransport(appServer, store, async () => "coordinator-thread");
+    const member = store.getMemberByInstanceId(added.swarm_id, parent.instance_id)!;
+    const swarm = store.getSwarm(added.swarm_id)!;
+    await transport.resume(swarm, member);
+    expect(appServer.calls.at(-1)?.params)
+      .toMatchObject({ sandboxPolicy: { type: "readOnly", networkAccess: true } });
+    vi.stubEnv("CODEX_SWARM_WORKER_NETWORK_ALLOWLIST", "");
+    await transport.resume(swarm, member);
+    expect(appServer.calls.at(-1)?.params)
+      .toMatchObject({ sandboxPolicy: { type: "readOnly", networkAccess: false } });
+    expect(appServer.calls.filter((call) => call.method === "thread/resume").at(-1)?.params)
+      .toMatchObject({ config: { web_search: "disabled" } });
+  });
+
+  it("requires host and action consent for plugins and respects disabled and dotted entries", async () => {
+    appServer.plugins = {
+      "on@host.local": { enabled: true },
+      "off@local": { enabled: false },
+      "unrequested@local": {},
+      "unapproved@local": {}
+    };
+    appServer.mcpServers["data.local"] = {};
+    vi.stubEnv("CODEX_SWARM_WORKER_MCP_ALLOWLIST", "on@host.local,off@local,unrequested@local");
+    await manager.handleSwarmTool(coordCaller, {
+      action: "add", name: "builder", brief: "Process data.",
+      mcp_allowlist: ["on@host.local", "off@local", "unapproved@local", "data.local"]
+    });
+    const { config } = appServer.calls.find((call) => call.method === "thread/fork")!.params as {
+      config: Record<string, unknown>;
+    };
+    expect(config.plugins).toEqual({
+      _default: { enabled: false },
+      "on@host.local": { enabled: true },
+      "off@local": { enabled: false },
+      "unrequested@local": { enabled: false },
+      "unapproved@local": { enabled: false }
+    });
+    expect(config.mcp_servers).toMatchObject({
+      "data.local": { enabled: false },
+      swarm: { enabled: false }
+    });
+    expect(config["features.plugins"]).toBeUndefined();
+    expect(config.web_search).toBe("disabled");
+  });
+
+  it("refuses malformed config and unsafe legacy workers before any fork or resume", async () => {
+    const { swarm } = store.createSwarm({
+      swarmId: "unsafe", cwd: repoDir, repoRoot: repoDir, coordinatorModel: "gpt-5.4"
+    });
+    const member = store.addMember({
+      swarmId: swarm.swarmId, logicalName: "legacy", parentInstanceId: "coordinator#1",
+      threadId: "legacy-worker", model: "gpt-5.4", sandboxMode: "danger-full-access",
+      workspaceMode: "inherit", workspacePath: repoDir
+    });
+    const transport = new WorkerTransport(appServer, store, async () => "coordinator-thread");
+    await expect(transport.resume(swarm, member)).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    await expect(transport.spawnOrFork({
+      swarm, member, cwd: repoDir, model: member.model, modelProvider: null,
+      sandbox: member.sandboxMode, developerInstructions: buildWorkerDeveloperInstructions()
+    })).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    expect(appServer.calls).toHaveLength(0);
+    const request = vi.spyOn(appServer, "request");
+    for (const response of [{}, { config: null }, { config: { plugins: [] } }, { config: { mcp_servers: 0 } }]) {
+      request.mockResolvedValueOnce(response);
+      await expect(transport.resume(swarm, { ...member, sandboxMode: "read-only" })).rejects
+        .toMatchObject({ details: { reason: "WORKER_CONFIG_UNAVAILABLE" } });
+    }
+    expect(request.mock.calls.every(([method]) => method === "config/read")).toBe(true);
+    request.mockRestore();
   });
 
   it("excludes prior swarm worker threads via collectKnownSwarmThreadIds when resolving coordinator on reused cwd", async () => {
@@ -866,8 +1007,8 @@ describe("v0.4.1 transport, spec replay fork, sibling KV cache, and worker capab
     const startCall = appServer.calls.find((c) => c.method === "thread/fork");
     const cfg = (startCall!.params as { config: Record<string, unknown> }).config;
     expect(cfg["mcp_servers.swarm.enabled"]).toBe(false);
-    expect(cfg).not.toHaveProperty("mcp_servers.node_repl.enabled");
-    expect(cfg).not.toHaveProperty("mcp_servers.swarm_direct.enabled");
+    expect(cfg["mcp_servers.node_repl.enabled"]).toBe(false);
+    expect(cfg["mcp_servers.swarm_direct.enabled"]).toBeUndefined();
   });
 
   it("falls back to .jsonl rollout even when thread/turns/list rejects", async () => {

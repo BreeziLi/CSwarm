@@ -1,4 +1,6 @@
+# Modified by CSwarm from Anthemy/codex-swarm.
 * text=auto eol=lf
+*.cmd text eol=crlf
 *.png binary
 *.jpg binary
 *.jpeg binary

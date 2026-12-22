@@ -1,3 +1,4 @@
+// Modified by CSwarm from Anthemy/codex-swarm.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -662,7 +663,7 @@ describe("engine/LifecycleManager & DeterministicMonitor", () => {
     expect(templateStart?.params).toMatchObject({
       dynamicTools: ["swarm", "post_message", "read_board"].map(name => expect.objectContaining({ type: "function", name }))
     });
-    expect((workerFork?.params as {config: object}).config).not.toHaveProperty("mcp_servers.keep.enabled");
+    expect((workerFork?.params as {config: object}).config).toHaveProperty(["mcp_servers.keep.enabled"], false);
     const clean = await manager.cleanSwarm(add.swarm_id, true);
     expect(clean.deletedThreads).toBe(1);
     expect(appServer.calls.find(call => call.method === "thread/delete")?.params).toEqual({ threadId: add.added[0].thread_id });
@@ -1044,16 +1045,14 @@ describe("engine/LifecycleManager & DeterministicMonitor", () => {
       expect(rec.lastDeliveredSeq).toBe(postBatchHead);
     }
 
-    // Headless worker config disables nested multi_agent & sets windows.sandbox on win32
+    // Disable nested multi-agent tools and preserve host Windows sandbox selection.
     const workerForkCalls = appServer.calls.filter((c) => c.method === "thread/fork");
     expect(workerForkCalls).toHaveLength(3);
     for (const call of workerForkCalls) {
       const cfg = (call.params as { config?: Record<string, unknown> }).config ?? {};
       expect(cfg["features.multi_agent"]).toBe(false);
       expect(cfg["features.multi_agent_v2"]).toBe(false);
-      if (process.platform === "win32") {
-        expect(cfg["windows.sandbox"]).toBe("unelevated");
-      }
+      expect(cfg["windows.sandbox"]).toBeUndefined();
     }
 
     // Intra-batch owned_paths conflict fails fast before spawning any member
@@ -1255,9 +1254,7 @@ describe("engine/LifecycleManager & DeterministicMonitor", () => {
     expect(wakeResumeParams.developerInstructions).not.toContain("verifier");
     expect(wakeResumeParams.config["features.multi_agent"]).toBe(false);
     expect(wakeResumeParams.config["features.multi_agent_v2"]).toBe(false);
-    if (process.platform === "win32") {
-      expect(wakeResumeParams.config["windows.sandbox"]).toBe("unelevated");
-    }
+    expect(wakeResumeParams.config["windows.sandbox"]).toBeUndefined();
     expect(wakeResumeParams.config["mcp_servers.swarm.enabled"]).toBe(false);
     expect(wakeResumeParams.config).not.toHaveProperty(["mcp_servers.swarm.env"]);
 

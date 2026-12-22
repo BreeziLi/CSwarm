@@ -1,0 +1,142 @@
+.appModes{display:flex;align-items:center;gap:3px;padding:3px;background:var(--surface-2);border:1px solid var(--line);border-radius:10px}
+.appModes button{border:0;background:transparent;font-size:12.5px;padding:5px 12px;color:var(--ink-soft);border-radius:7px}
+.appModes .picked{color:var(--accent);background:var(--surface);box-shadow:var(--shadow-sm);font-weight:650}
+body.talk-mode{height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+body.talk-mode header{flex:none}
+body.talk-mode header .header-tools button:not(#themeToggle),body:not(.talk-mode) #account{display:none}
+#account{font-size:12.5px;color:var(--accent)}
+#account.connected{color:var(--mint)}
+#account .icon{width:18px;height:18px}
+#talk{position:relative;flex:1;min-height:0;display:flex;background:var(--surface);isolation:isolate}
+#threadRail{width:clamp(200px,17vw,268px);flex:none;display:flex;flex-direction:column;border-right:1px solid var(--line);background:var(--surface-2);padding:18px 13px 14px;gap:5px}
+#newRoom{padding:10px 12px;border:1px solid var(--line);background:var(--surface);font-weight:600;box-shadow:var(--shadow-sm)}
+#newRoom:hover{color:var(--accent);border-color:var(--accent-border)}
+#talk kbd{font:11px/1.4 Consolas,monospace;color:var(--dim)}
+.railTitle{padding:20px 10px 5px;font-size:12px;font-weight:600;color:var(--dim)}
+#threadList{min-height:0;overflow:auto}
+#threadList p{font-size:12px;color:var(--dim);padding:7px 10px;line-height:1.75}
+#threadList button{display:block;padding:9px 10px;text-align:left;white-space:normal;background:transparent;border:0;width:100%;margin-bottom:3px;font-size:13px}
+#threadList button>span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#threadList small{display:flex;gap:6px;margin-top:4px;font-size:11px;align-items:center;white-space:nowrap}
+#threadList small span{overflow:hidden;text-overflow:ellipsis}
+#threadList button:hover,#threadList button.active{background:var(--accent-soft)}
+#threadList button.active{color:var(--accent)}
+#threadList b,#roomHint b.indicator{width:7px;height:7px;flex-shrink:0;border-radius:50%;display:inline-block;background:var(--dim)}
+#talk [data-s=working],#talk [data-s=starting]{background:var(--accent)!important}
+#talk [data-s=ready]{background:var(--mint)!important}
+#talk [data-s=blocked],#talk [data-s=attention],#talk [data-s=limit]{background:var(--amber)!important}
+.railBottom{border-top:1px solid var(--line);padding-top:10px}
+.railBottom button{width:100%;justify-content:flex-start;gap:10px;font-size:13px;padding:10px}
+#talkContent{min-width:0;min-height:0;display:flex;flex:1;flex-direction:column;position:relative}
+#roomBar{height:52px;flex:none;border-bottom:1px solid var(--line);padding:0 14px;gap:6px}
+#roomBar strong{min-width:0;font-size:14px}
+#roomBar button{font-size:12px;padding:6px 9px}
+#dialogue{display:flex;min-height:0;flex:1}
+#threadBody{display:flex;flex-direction:column;position:relative;flex:1;min-width:0;min-height:0}
+#talk:not(.conversation) #threadBody{justify-content:center;align-items:center;padding:26px 5% max(5vh,42px);overflow:auto;background:radial-gradient(ellipse 44% 45% at 50% 40%,color-mix(in srgb,var(--accent-soft) 55%,transparent),transparent)}
+#welcome{text-align:center;max-width:674px;margin-top:auto;padding:10px 0 25px}
+#welcome h1{font:650 clamp(25px,2.5vw,36px)/1.35 "Segoe UI Variable Display","Microsoft YaHei UI",sans-serif;letter-spacing:-.035em}
+#welcome p{color:var(--ink-soft);font-size:14px;line-height:1.8;margin-top:10px}
+#welcome code{font:600 13px "Cascadia Mono",Consolas,monospace;color:var(--accent)}
+#orbit{height:122px;margin:0 0 16px}
+#orbit svg{width:330px;max-width:100%;height:100%;overflow:visible}
+#orbit .flow{animation:chat-flow 3.6s linear infinite}
+@keyframes chat-flow{to{stroke-dashoffset:-44}}
+@media(prefers-reduced-motion:reduce){#orbit .flow{animation:none}}
+#messageDock{flex:none;position:relative;z-index:2;width:100%;max-width:765px;margin-inline:auto}
+#talk:not(.conversation) #messageDock{margin-bottom:auto}
+#composer{border:1px solid var(--line-strong);border-radius:20px;padding:14px 16px 12px;background:var(--surface);box-shadow:0 8px 26px rgba(44,51,94,.07),0 1px 5px rgba(44,51,94,.03);position:relative}
+#composer:focus-within{border-color:var(--accent-border);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 6%,transparent),0 8px 22px rgba(42,40,80,.06)}
+#chatText{display:block;background:none;padding:4px;margin:0;font-size:15px;width:100%;resize:none;min-height:80px;max-height:168px;outline:0;border:0;color:var(--ink);line-height:1.7;box-shadow:none}
+#chatText::placeholder{color:var(--dim)}
+.composeFoot{gap:5px;padding-top:8px;align-items:center;flex-wrap:wrap}
+#commandTag{background:var(--accent-soft);color:var(--accent);font:600 13px/1.5 Consolas,monospace;padding:5px 9px;border-radius:8px}
+#composer select{width:auto;max-width:44%;padding:6px 3px;background:var(--surface);border:0;font-size:12px;color:var(--ink-soft);cursor:pointer}
+#composer select:hover{background:var(--surface-2)}
+#submitChat{width:36px;height:36px;border-radius:12px;background:var(--accent);padding:0;box-shadow:none;margin-left:auto}
+#submitChat:disabled{color:var(--dim);background:var(--surface-2);border-color:var(--line);opacity:1}
+#suggestions{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin:20px -14px 0}
+#suggestions button{background:var(--surface);border-color:var(--line);font-size:13px;gap:7px;border-radius:20px;padding:8px 13px;color:var(--ink-soft);font-weight:500}
+#suggestions button:hover{color:var(--accent);border-color:var(--accent-border);background:var(--surface-hover)}
+#suggestions svg{color:var(--accent)}
+#suggestions button:nth-child(2n) svg{color:var(--mint)}
+#composerNote{line-height:1.6;padding:13px 0 0;font-size:12px;text-align:center;color:var(--dim)}
+#composerNote button{display:inline-flex}
+#completion{width:min(360px,96%);position:absolute;bottom:calc(100% + 7px);left:0;max-height:min(220px,28vh);padding:6px;background:var(--surface);border-radius:13px;box-shadow:var(--shadow-md);border:1px solid var(--line);overflow:auto}
+#completion button{width:100%;justify-content:space-between;color:var(--ink);background:transparent;border:0;padding:9px 10px;font-size:13px}
+#completion button.selected,#completion button:hover{background:var(--accent-soft);color:var(--accent)}
+#completion small{font-size:12px;overflow:hidden;text-overflow:ellipsis}
+#talk.conversation:not(.rail-open) #threadRail{display:none}
+#talk.conversation.rail-open #threadRail{position:absolute;inset:0 auto 0 0;z-index:6;box-shadow:var(--shadow-lg)}
+#talk.conversation #messageDock{max-width:850px;padding:0 22px 15px}
+#talk.conversation #composer{padding:8px 11px;border-radius:15px}
+#talk.conversation #chatText{min-height:52px;font-size:14px}
+#talk.conversation #composerNote{padding-top:6px;font-size:11px}
+#roomHint{font-size:12px;padding:9px 1px;gap:7px;color:var(--ink-soft);flex-wrap:wrap}
+#roomHint .hint-text{width:100%;font-size:12px;line-height:1.5;color:var(--amber)}
+#roomHint .turns{color:var(--dim);font-family:Consolas,monospace}
+#transcript{flex:1;min-height:0;overflow:auto;overflow-wrap:anywhere;scrollbar-gutter:stable;padding:22px clamp(18px,3vw,48px);font-size:14px;line-height:1.8}
+#transcript>div{max-width:760px;margin-inline:auto}
+#transcript .question{background:var(--surface-2);border-radius:17px 17px 4px 17px;padding:10px 15px;width:fit-content;max-width:88%;margin:0 0 18px auto;white-space:pre-wrap}
+#transcript .utterance{margin-bottom:21px}
+#transcript .byline{display:flex;gap:8px;align-items:center;font-size:13px;flex-wrap:wrap;margin-bottom:5px}
+.byline b{font-weight:650}
+.byline small{font-size:11px}
+#talk .senderIcon{width:25px;height:25px;display:grid;place-items:center;color:var(--accent);background:var(--accent-soft);border-radius:8px}
+#talk .senderIcon.ok{color:var(--mint);background:var(--mint-soft)}
+#talk .bodyText{white-space:pre-wrap;overflow-wrap:anywhere}
+#talk .utterance.warn{color:var(--amber)}
+#talk .briefLine{padding-bottom:7px;color:var(--ink-soft);font-size:13px}
+#talk .msgTools{margin:5px 0 0 -5px;gap:4px;flex-wrap:wrap}
+#talk .msgTools button{font-size:12px;padding:3px 6px;color:var(--dim);gap:4px}
+#talk .msgTools button:hover{color:var(--accent)}
+#talk .msgTools svg{width:13px;height:13px}
+#collaboration{width:46%;min-width:0;max-width:850px;border-left:1px solid var(--line)}
+#talk.condensed #collaboration{display:none}
+#talk .joiners{display:flex;gap:6px;flex-wrap:wrap;padding-top:5px}
+#talk .joiners button{padding:4px 9px;background:var(--surface-2);border-radius:6px;border:1px solid var(--line);font-size:12px}
+#talk .joiners button:hover{color:var(--accent);border-color:var(--accent-border)}
+#talk .joiners small{font-size:10px}
+#talk:not(.conversation) #railToggle{display:none}
+#talk .railMini{display:none}
+@media(max-width:1110px){.appModes button{padding-inline:7px}body:not(.talk-mode) .header-tools button span{display:none}}
+@media(max-width:900px){
+  .brand .brand-text small{display:none}body.talk-mode .connection{display:none}
+  #threadRail{width:183px}#collaboration{width:47%}#roomBar{padding-inline:9px}
+  #talk.conversation #messageDock{padding-inline:15px}#threadBody{padding-inline:0}
+  #talk.conversation #composerNote{display:none}
+}
+@media(max-width:800px){
+  body.talk-mode header{padding:7px 10px;min-height:54px;gap:4px;flex-wrap:wrap}
+  #talk #threadRail{display:none}#talk .railMini{display:flex}
+  #talk.rail-open #threadRail{display:flex;position:absolute;inset:0 auto 0 0;z-index:6;box-shadow:var(--shadow-lg)}
+  #talk:not(.conversation) #threadBody{padding:12px 18px 32px}
+  #collaboration{width:100%;border-left:0}#talk.conversation:not(.condensed) #threadBody{display:none}
+  #talk:not(.conversation) #welcome h1{font-size:26px}#welcome p{font-size:13px}
+  #suggestions{margin-inline:-8px}#suggestions button{font-size:12px;padding:6px 10px}
+  #roomBar button span{display:none}#roomBar{gap:4px}#roomBar strong{font-size:12px}
+  #roomBar button{padding:6px}#orbit{height:98px;margin-bottom:10px}
+}
+@media(max-width:640px){body.talk-mode #account{padding:5px 7px}body.talk-mode .brand-text{font-size:16px}
+  .appModes button{font-size:11px;padding:5px 7px}#composer{padding:11px}
+  #commandTag{font-size:11px;padding:4px 5px}#composer select{font-size:11px;padding-inline:1px}
+  #chatText{font-size:14px}body.talk-mode #project{max-width:38vw;padding-inline:5px}
+  #talk .railMini{position:absolute;top:5px;left:5px;z-index:3}
+  #talk.conversation .railMini{display:none}
+}
+@media(max-height:640px){#orbit{height:65px;margin:0}#welcome{padding-bottom:15px}#welcome p{margin-top:4px}#suggestions{margin-top:12px}}
+
+/* Native sessions use the same transcript, searchable board and relationship view. */
+body.native-mode :is(.appModes,#threadRail,#railToggle,#endRoom,#nextRoom,#account,#inspect,#presetsBtn,#save,#load,#composer,.railMini){display:none!important}
+body.native-mode #project{opacity:1;cursor:default}
+body.native-mode #paneToggle span{display:inline}
+body.native-mode #roomBar .native-preview{background:var(--accent);border:0;color:white;padding:7px 12px;border-radius:9px;white-space:nowrap;font-weight:600;font-size:13px}
+body.native-mode .native-viewer{width:100vw;height:100dvh;max-width:none;max-height:none;padding:0;margin:0;border:0;border-radius:0}
+body.native-mode .native-viewer[open]{display:flex;flex-direction:column;align-items:flex-end}
+body.native-mode .native-viewer iframe{width:100%;flex:1;min-height:0;border:0}
+body.native-mode .native-viewer button{margin:4px 8px}
+body.native-mode .sw-group[data-state=done]:before{background:var(--mint)}
+body.native-mode #connection{opacity:1;cursor:default}
+body.native-mode #connection:not(.connected){display:flex;color:var(--amber)}
+body.native-mode #roomBar strong{flex:1}
+body.native-mode #roomBar .grow{display:none}

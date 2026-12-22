@@ -1,11 +1,16 @@
+// Modified by CSwarm from Anthemy/codex-swarm.
 import { execFile } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
+import { z } from "zod";
 import { resolveCodexBinary } from "../protocol/binary-resolver.js";
 import { resolveSwarmHome } from "../shared/constants.js";
+import {
+  backupConfig, checkDirectory, checkProfileDirs, profileFiles, readFile, removeIfEmpty,
+  updateFiles, type ProfileFiles
+} from "./profile-files.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -26,149 +31,92 @@ export interface DoctorOptions {
   codexBin?: string;
 }
 
-function formatTomlString(value: string): string {
-  return JSON.stringify(value);
-}
+const digest = (text: string): string => crypto.createHash("sha256").update(text).digest("hex");
+const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
+const receiptSchema = z.object({
+  version: z.literal(1),
+  id: z.string().uuid(),
+  createdConfig: z.boolean(),
+  separator: z.enum(["", "\n", "\r\n"]),
+  block: sha256,
+  markdown: sha256,
+  yaml: sha256
+}).strict();
+type Receipt = z.infer<typeof receiptSchema>;
 
-function formatBackupTimestamp(now: Date = new Date()): string {
-  const pad = (n: number): string => String(n).padStart(2, "0");
-  return (
-    `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-` +
-    `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
-  );
-}
-
-function parseTableHeader(line: string): string | null {
-  const trimmed = line.trim();
-  if (!trimmed.startsWith("[")) return null;
-  const match = /^\[\[?\s*([^\]#]+?)\s*\]\]?(?:\s*(?:#.*)?)?$/.exec(trimmed);
-  if (!match) return null;
-  return match[1]!.replace(/['"]/g, "").trim();
-}
-
-function isSwarmTable(tableName: string): boolean {
-  return tableName === "mcp_servers.swarm" || tableName.startsWith("mcp_servers.swarm.");
-}
-
-function stripSwarmSections(lines: string[]): { lines: string[]; insertAt: number | null } {
-  const out: string[] = [];
-  let skipping = false;
-  let firstRemovedLine: number | null = null;
-  let trailingComments: string[] = [];
-
-  for (const line of lines) {
-    const header = parseTableHeader(line);
-    if (header !== null) {
-      if (isSwarmTable(header)) {
-        skipping = true;
-        trailingComments = [];
-        if (firstRemovedLine === null) firstRemovedLine = out.length;
-        continue;
-      }
-      if (skipping && trailingComments.length > 0) {
-        out.push(...trailingComments);
-        trailingComments = [];
-      }
-      skipping = false;
+function assertNoSwarmRegistration(text: string): void {
+  // Never parse and reserialize the user's TOML. Only append to it. Reject
+  // ambiguous inline definitions as well as quoted, dotted and child tables.
+  let inMcpTable = false;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim().replace(/["'\s]/g, "");
+    if (line.startsWith("[")) inMcpTable = line.startsWith("[mcp_servers]");
+    if (/^\[{0,2}mcp_servers(?:\.swarm[.\]=]|=)/.test(line)
+      || (inMcpTable && /^swarm[.=]/.test(line))
+      || line.startsWith("#codex-swarm:begin")) {
+      throw new Error("Existing or unowned [mcp_servers.swarm] configuration. Choose another --codex-home.");
     }
-    if (skipping) {
-      const trimmed = line.trim();
-      if (trimmed === "" || trimmed.startsWith("#")) {
-        trailingComments.push(line);
-      } else {
-        trailingComments = [];
-      }
-      continue;
-    }
-    out.push(line);
   }
-  return { lines: out, insertAt: firstRemovedLine };
 }
 
-function buildSwarmSectionLines(nodeExecPath: string, serverScriptPath: string): string[] {
-  return [
-    "[mcp_servers.swarm]",
-    `command = ${formatTomlString(nodeExecPath)}`,
-    `args = ["--no-warnings=ExperimentalWarning", ${formatTomlString(serverScriptPath)}]`,
-    `env_vars = ["CODEX_THREAD_ID", "CODEX_SWARM_HOME", "CODEX_SWARM_CODEX_BIN", "CODEX_SWARM_WORKER_MCP_ALLOWLIST", "CODEX_HOME", "CODEX_CLI_PATH", "CODEX_APP_SERVER_URL", "SYSTEMROOT", "COMSPEC", "PATH", "PATHEXT", "TEMP", "TMP", "USERPROFILE", "LOCALAPPDATA", "APPDATA"]`,
-    "startup_timeout_sec = 30",
-    "tool_timeout_sec = 3600"
-  ];
-}
-
-function patchConfigTomlForInstall(
-  existingContent: string,
-  nodeExecPath: string,
-  serverScriptPath: string
+function buildBlock(
+  id: string, node: string, script: string, home: string, swarmHome: string, eol: string
 ): string {
-  const eol = existingContent.includes("\r\n") ? "\r\n" : "\n";
-  const section = buildSwarmSectionLines(nodeExecPath, serverScriptPath);
-  if (existingContent.trim().length === 0) {
-    return section.join(eol) + eol;
-  }
-
-  const rawLines = existingContent.replace(/\r\n/g, "\n").split("\n");
-  if (rawLines.length > 0 && rawLines[rawLines.length - 1] === "") rawLines.pop();
-  const { lines, insertAt } = stripSwarmSections(rawLines);
-
-  if (insertAt !== null) {
-    const before = lines.slice(0, insertAt);
-    const after = lines.slice(insertAt);
-    while (before.length > 0 && before[before.length - 1]!.trim() === "") before.pop();
-    while (after.length > 0 && after[0]!.trim() === "") after.shift();
-    const merged: string[] = [...before];
-    if (merged.length > 0) merged.push("");
-    merged.push(...section);
-    if (after.length > 0) {
-      merged.push("");
-      merged.push(...after);
-    }
-    return merged.join(eol) + eol;
-  }
-
-  while (lines.length > 0 && lines[lines.length - 1]!.trim() === "") lines.pop();
-  if (lines.length > 0) lines.push("");
-  lines.push(...section);
-  return lines.join(eol) + eol;
+  const inherited = [
+    "CODEX_THREAD_ID", "CODEX_SWARM_CODEX_BIN", "CODEX_SWARM_WORKER_MCP_ALLOWLIST",
+    "CODEX_SWARM_WORKER_NETWORK_ALLOWLIST", "CODEX_SWARM_PRIVATE_BOARD",
+    "CODEX_CLI_PATH", "SYSTEMROOT", "COMSPEC", "PATH",
+    "PATHEXT", "TEMP", "TMP", "USERPROFILE", "LOCALAPPDATA", "APPDATA"
+  ];
+  return [
+    `# codex-swarm:begin ${id}`,
+    "[mcp_servers.swarm]",
+    `command = ${JSON.stringify(node)}`,
+    `args = ["--no-warnings=ExperimentalWarning", ${JSON.stringify(script)}]`,
+    `env = { "CODEX_HOME" = ${JSON.stringify(home)}, "CODEX_SWARM_HOME" = ${JSON.stringify(swarmHome)} }`,
+    `env_vars = ${JSON.stringify(inherited)}`,
+    "startup_timeout_sec = 30",
+    "tool_timeout_sec = 3600",
+    `# codex-swarm:end ${id}`,
+    ""
+  ].join(eol);
 }
 
-function patchConfigTomlForUninstall(existingContent: string): string {
-  if (existingContent.trim().length === 0) return existingContent;
-  const eol = existingContent.includes("\r\n") ? "\r\n" : "\n";
-  const rawLines = existingContent.replace(/\r\n/g, "\n").split("\n");
-  if (rawLines.length > 0 && rawLines[rawLines.length - 1] === "") rawLines.pop();
-  const { lines, insertAt } = stripSwarmSections(rawLines);
-  if (insertAt === null) return existingContent;
-
-  const compacted: string[] = [];
-  for (const line of lines) {
-    if (line.trim() === "" && (compacted.length === 0 || compacted[compacted.length - 1]!.trim() === "")) {
-      continue;
-    }
-    compacted.push(line);
+function inspectProfile(files: ProfileFiles) {
+  checkProfileDirs(files);
+  const config = readFile(files.config);
+  const text = config ?? "";
+  const raw = readFile(files.receipt);
+  if (raw === null) {
+    assertNoSwarmRegistration(text);
+    if (checkDirectory(files.skill)) throw new Error(`Unowned skill directory: ${files.skill}`);
+    return { config, raw, receipt: null, markdown: null, yaml: null, before: text, after: "" };
   }
-  while (compacted.length > 0 && compacted[compacted.length - 1]!.trim() === "") compacted.pop();
-  return compacted.length > 0 ? compacted.join(eol) + eol : "";
-}
 
-function writeFileAtomicUtf8(targetPath: string, content: string): void {
-  fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-  const tempPath = path.join(
-    path.dirname(targetPath),
-    `.${path.basename(targetPath)}.${process.pid}.${crypto.randomBytes(6).toString("hex")}.tmp`
-  );
-  fs.writeFileSync(tempPath, content, "utf8");
-  fs.renameSync(tempPath, targetPath);
-}
-
-function copyDirectorySync(srcDir: string, dstDir: string): void {
-  fs.mkdirSync(dstDir, { recursive: true });
-  for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
-    const srcPath = path.join(srcDir, entry.name);
-    const dstPath = path.join(dstDir, entry.name);
-    if (entry.isDirectory()) copyDirectorySync(srcPath, dstPath);
-    else if (entry.isFile()) fs.copyFileSync(srcPath, dstPath);
+  const parsed = receiptSchema.safeParse(JSON.parse(raw));
+  if (!parsed.success) throw new Error(`Invalid installation receipt: ${files.receipt}`);
+  const receipt = parsed.data;
+  const begin = text.indexOf(`# codex-swarm:begin ${receipt.id}`);
+  const endMarker = `# codex-swarm:end ${receipt.id}`;
+  const end = text.indexOf(endMarker, begin) + endMarker.length;
+  const stop = end + (text.startsWith("\r\n", end) ? 2 : 1);
+  const before = text.slice(0, begin);
+  const after = text.slice(stop);
+  if (begin < 0 || (before && !before.endsWith("\n")) || !before.endsWith(receipt.separator)
+      || digest(text.slice(begin, stop)) !== receipt.block) {
+    throw new Error("Managed [mcp_servers.swarm] changed or missing. Nothing was overwritten.");
   }
+  const nextLine = after.split(/\r?\n/).map(line => line.trim()).find(line => line && !line.startsWith("#"));
+  if (nextLine && !nextLine.startsWith("[")) {
+    throw new Error("Additional [mcp_servers.swarm] settings found outside the managed block.");
+  }
+  assertNoSwarmRegistration(before + after);
+  const markdown = readFile(files.markdown);
+  const yaml = readFile(files.yaml);
+  if (markdown === null || digest(markdown) !== receipt.markdown || yaml === null || digest(yaml) !== receipt.yaml) {
+    throw new Error("Managed swarm skill changed or missing. Nothing was overwritten.");
+  }
+  return { config, raw, receipt, markdown, yaml, before, after };
 }
 
 function checkNodeFloor(): DoctorCheckItem {
@@ -195,94 +143,77 @@ async function checkNodeSqlite(): Promise<DoctorCheckItem> {
   }
 }
 
-function extractSwarmSectionBody(rawToml: string): string | null {
-  const lines = rawToml.replace(/\r\n/g, "\n").split("\n");
-  let inside = false;
-  const collected: string[] = [];
-  for (const line of lines) {
-    const header = parseTableHeader(line);
-    if (header !== null) {
-      if (header === "mcp_servers.swarm") {
-        inside = true;
-        continue;
-      }
-      if (inside) break;
-    } else if (inside) {
-      collected.push(line);
-    }
-  }
-  return collected.length > 0 ? collected.join("\n") : null;
-}
-
 export class CodexInstaller {
-  private readonly codexHome: string;
+  public readonly codexHome: string;
   private readonly swarmHome: string;
   private readonly repoRoot: string;
   private readonly nodeExecPath: string;
 
   public constructor(options: InstallerOptions) {
-    this.codexHome = options.codexHome
-      ? path.resolve(options.codexHome)
-      : process.env.CODEX_HOME?.trim()
-        ? path.resolve(process.env.CODEX_HOME.trim())
-        : path.join(os.homedir(), ".codex");
-    this.swarmHome = options.swarmHome ? path.resolve(options.swarmHome) : resolveSwarmHome();
+    this.swarmHome = path.resolve(options.swarmHome || resolveSwarmHome());
+    this.codexHome = path.resolve(options.codexHome || path.join(this.swarmHome, "profile"));
     this.repoRoot = path.resolve(options.repoRoot);
     this.nodeExecPath = options.nodeExecPath ?? process.execPath;
   }
 
   public install(): { backupPath: string | null; configPath: string; skillPath: string } {
-    fs.mkdirSync(this.codexHome, { recursive: true });
-    const configPath = path.join(this.codexHome, "config.toml");
-    const serverScriptPath = path.join(this.repoRoot, "dist", "mcp-server.js");
+    checkDirectory(this.swarmHome);
+    const files = profileFiles(this.codexHome);
+    const current = inspectProfile(files);
+    const source = profileFiles(this.repoRoot);
+    checkProfileDirs(source);
+    const markdown = readFile(source.markdown, { packageAsset: true });
+    const yaml = readFile(source.yaml, { packageAsset: true });
+    if (!markdown || !yaml) throw new Error(`Missing swarm skill assets in ${source.skill}`);
 
-    let backupPath: string | null = null;
-    let existingContent = "";
-    if (fs.existsSync(configPath)) {
-      existingContent = fs.readFileSync(configPath, "utf8");
-      backupPath = path.join(this.codexHome, `config.toml.bak-codex-swarm-${formatBackupTimestamp()}`);
-      fs.writeFileSync(backupPath, existingContent, "utf8");
-    }
-
-    const nextToml = patchConfigTomlForInstall(existingContent, this.nodeExecPath, serverScriptPath);
-    if (!extractSwarmSectionBody(nextToml)) {
-      throw new Error("TOML validation failed: [mcp_servers.swarm] missing after patch.");
-    }
-    writeFileAtomicUtf8(configPath, nextToml);
-
-    const skillSrcDir = path.join(this.repoRoot, "skills", "swarm");
-    if (!fs.existsSync(path.join(skillSrcDir, "SKILL.md"))) {
-      throw new Error(`Skill source missing at ${skillSrcDir}`);
-    }
-    const skillDstDir = path.join(this.codexHome, "skills", "swarm");
-    copyDirectorySync(skillSrcDir, skillDstDir);
-
-    return { backupPath, configPath, skillPath: path.join(skillDstDir, "SKILL.md") };
+    const id = current.receipt?.id ?? crypto.randomUUID();
+    const eol = current.config?.includes("\r\n") ? "\r\n" : "\n";
+    const separator = current.receipt?.separator ?? (current.before && !current.before.endsWith("\n") ? eol : "");
+    const script = path.join(this.repoRoot, "dist", "mcp-server.js");
+    const block = buildBlock(id, this.nodeExecPath, script, this.codexHome, this.swarmHome, eol);
+    const config = current.before + (current.receipt ? "" : separator) + block + current.after;
+    const receipt: Receipt = {
+      version: 1, id, separator,
+      createdConfig: current.receipt?.createdConfig ?? current.config === null,
+      block: digest(block), markdown: digest(markdown), yaml: digest(yaml)
+    };
+    fs.mkdirSync(this.codexHome, { recursive: true, mode: 0o700 });
+    checkProfileDirs(files);
+    const backupPath = current.config !== null && current.config !== config
+      ? backupConfig(files.config, current.config) : null;
+    updateFiles([files.skills, files.skill, files.agents], [
+      { path: files.markdown, before: current.markdown, after: markdown },
+      { path: files.yaml, before: current.yaml, after: yaml },
+      { path: files.receipt, before: current.raw, after: JSON.stringify(receipt, null, 2) + "\n" },
+      { path: files.config, before: current.config, after: config }
+    ]);
+    return { backupPath, configPath: files.config, skillPath: files.markdown };
   }
 
   public uninstall(options?: {
     purgeData?: boolean;
   }): { configPath: string; removedSkill: boolean; purgedData: boolean } {
-    const configPath = path.join(this.codexHome, "config.toml");
-    if (fs.existsSync(configPath)) {
-      const nextToml = patchConfigTomlForUninstall(fs.readFileSync(configPath, "utf8"));
-      if (extractSwarmSectionBody(nextToml)) {
-        throw new Error("TOML validation failed: [mcp_servers.swarm] still present after uninstall.");
-      }
-      writeFileAtomicUtf8(configPath, nextToml);
+    if (options?.purgeData) {
+      throw new Error("--purge-data is disabled to protect profile and user files. Use clean <swarmId> for individual swarms.");
     }
-
-    const skillDstDir = path.join(this.codexHome, "skills", "swarm");
-    const removedSkill = fs.existsSync(skillDstDir);
-    if (removedSkill) fs.rmSync(skillDstDir, { recursive: true, force: true });
-
-    let purgedData = false;
-    if (options?.purgeData === true && fs.existsSync(this.swarmHome)) {
-      fs.rmSync(this.swarmHome, { recursive: true, force: true });
-      purgedData = true;
-    }
-
-    return { configPath, removedSkill, purgedData };
+    checkDirectory(this.swarmHome);
+    const files = profileFiles(this.codexHome);
+    const current = inspectProfile(files);
+    if (!current.receipt) return { configPath: files.config, removedSkill: false, purgedData: false };
+    // Remove the added newline only when nothing was appended after our block.
+    const remaining = current.after
+      ? current.before + current.after
+      : current.before.slice(0, current.before.length - current.receipt.separator.length);
+    const config = current.receipt.createdConfig && !remaining ? null : remaining;
+    updateFiles([], [
+      { path: files.config, before: current.config, after: config },
+      { path: files.markdown, before: current.markdown, after: null },
+      { path: files.yaml, before: current.yaml, after: null },
+      { path: files.receipt, before: current.raw, after: null }
+    ]);
+    removeIfEmpty(files.agents);
+    removeIfEmpty(files.skill);
+    return { configPath: files.config, removedSkill: true, purgedData: false };
   }
 
   public async doctor(options?: DoctorOptions): Promise<{ ok: boolean; checks: DoctorCheckItem[] }> {
@@ -305,6 +236,7 @@ export class CodexInstaller {
       let runnable = true;
       try {
         const { stdout, stderr } = await execFileAsync(codexPath, ["--version"], {
+          env: { ...process.env, CODEX_HOME: this.codexHome, CODEX_APP_SERVER_URL: "" },
           timeout: 4_000,
           windowsHide: true
         });
@@ -316,40 +248,23 @@ export class CodexInstaller {
       checks.push({ name: "codex_binary", ok: runnable, detail: versionDetail });
     }
 
-    const configPath = path.join(this.codexHome, "config.toml");
-    if (!fs.existsSync(configPath)) {
-      checks.push({ name: "config_toml", ok: false, detail: `Missing ${configPath}` });
-    } else {
-      const section = extractSwarmSectionBody(fs.readFileSync(configPath, "utf8"));
-      const ok = Boolean(section && /\bcommand\s*=/.test(section) && /mcp-server\.js/.test(section));
+    const files = profileFiles(this.codexHome);
+    try {
+      checkDirectory(this.swarmHome);
+      const current = inspectProfile(files);
+      const ok = Boolean(current.receipt);
       checks.push({
-        name: "config_toml",
-        ok,
-        detail: ok
-          ? `[mcp_servers.swarm] registered (single-process mcp-server.js) in ${configPath}`
-          : `[mcp_servers.swarm] missing or not pointing to mcp-server.js in ${configPath}`
+        name: "config_toml", ok,
+        detail: ok ? `Managed [mcp_servers.swarm] in ${files.config}` : `Missing registration in ${files.config}`
       });
-    }
-
-    const skillMdPath = path.join(this.codexHome, "skills", "swarm", "SKILL.md");
-    const openaiYamlPath = path.join(this.codexHome, "skills", "swarm", "agents", "openai.yaml");
-    if (!fs.existsSync(skillMdPath) || !fs.existsSync(openaiYamlPath)) {
+      const valid = /^---\r?\n[\s\S]*?name:\s*swarm\b[\s\S]*?\r?\n---/.test(current.markdown ?? "");
       checks.push({
-        name: "skill_files",
-        ok: false,
-        detail: `Missing skill files under ${path.join(this.codexHome, "skills", "swarm")}`
+        name: "skill_files", ok: valid,
+        detail: valid ? `Synced ${files.markdown} and agents/openai.yaml` : `Missing or invalid ${files.markdown}`
       });
-    } else {
-      const hasFrontmatter = /^---\r?\n[\s\S]*?name:\s*swarm\b[\s\S]*?\r?\n---/.test(
-        fs.readFileSync(skillMdPath, "utf8")
-      );
-      checks.push({
-        name: "skill_files",
-        ok: hasFrontmatter,
-        detail: hasFrontmatter
-          ? `Synced ${skillMdPath} and agents/openai.yaml`
-          : `SKILL.md at ${skillMdPath} is missing valid frontmatter`
-      });
+    } catch (err) {
+      const detail = (err as Error).message;
+      checks.push({ name: "config_toml", ok: false, detail }, { name: "skill_files", ok: false, detail });
     }
 
     return { ok: checks.every((c) => c.ok), checks };

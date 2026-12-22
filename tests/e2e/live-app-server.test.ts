@@ -1,3 +1,4 @@
+// Modified by CSwarm from Anthemy/codex-swarm.
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -5,12 +6,13 @@ import path from "node:path";
 import readline from "node:readline";
 import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { runCli } from "../../src/cli.js";
 import {
   startSwarmMcpServer,
   type RunningSwarmMcpServer
 } from "../../src/mcp-server.js";
+import type { AcceptanceApproval } from "../../src/engine/approval-acceptance.js";
 import { WorkspaceManager } from "../../src/engine/workspace-manager.js";
 import { WorkerTransport, buildWorkerDeveloperInstructions } from "../../src/engine/worker-transport.js";
 import { WORKER_MCP_TOOL_DEFINITIONS } from "../../src/mcp/tool-schemas.js";
@@ -66,6 +68,7 @@ async function createInProcessServerClient(options: {
   swarmHome: string;
   codexBin: string;
   env: NodeJS.ProcessEnv;
+  acceptanceApproval?: AcceptanceApproval;
   handles: RunningSwarmMcpServer[];
 }): Promise<InProcessMcpClient> {
   const stdin = new PassThrough();
@@ -77,6 +80,7 @@ async function createInProcessServerClient(options: {
     swarmHome: options.swarmHome,
     codexBin: options.codexBin,
     env: options.env,
+    acceptanceApproval: options.acceptanceApproval,
     repoRoot: REPO_ROOT
   });
   options.handles.push(server);
@@ -373,21 +377,23 @@ describe("Tier 3 Live codex.exe app-server E2E (Task 13, 0 LLM tokens)", () => {
       sandboxPolicy: {
         type: "workspaceWrite",
         writableRoots: [workspace.workspacePath],
-        networkAccess: true,
+        networkAccess: false,
         excludeTmpdirEnvVar: false,
         excludeSlashTmp: false
       }
     });
     await server.appServer.request("thread/settings/update", {
       threadId: started[1]!.thread.id,
-      sandboxPolicy: { type: "readOnly", networkAccess: true }
+      sandboxPolicy: { type: "readOnly", networkAccess: false }
     });
     expect((await server.lifecycle.cleanSwarm("e2e-dynamic", true)).deletedThreads).toBe(2);
     expect(fs.existsSync(workspace.workspacePath)).toBe(false);
     for (const { thread } of started) await expect(server.appServer.request("thread/read", { threadId: thread.id })).rejects.toThrow();
   });
 
-  it("keeps workers with saved history out of ordinary chat lists and resumes them with configured MCP tools", async () => {
+  it("keeps saved workers hidden and resumes only explicitly allowed MCP tools without fork inheritance", async ({ onTestFinished }) => {
+    vi.stubEnv("CODEX_SWARM_WORKER_MCP_ALLOWLIST", "probe");
+    onTestFinished(() => { vi.unstubAllEnvs(); });
     const codexBin = resolveCodexBinary();
     const repoDir = initTempGitRepo(tempDirs);
     const codexHome = fs.mkdtempSync(path.join(os.tmpdir(), "codex-swarm-e2e-attached-codex-"));
@@ -399,6 +405,11 @@ describe("Tier 3 Live codex.exe app-server E2E (Task 13, 0 LLM tokens)", () => {
       for await (const line of readline.createInterface({ input: process.stdin })) {
         const { id, method, params } = JSON.parse(line);
         if (id === undefined) continue;
+        // Newer clients probe server/discover before the legacy MCP handshake.
+        if (method !== "initialize" && method !== "tools/list") {
+          process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } }) + "\\n");
+          continue;
+        }
         const result = method === "initialize"
           ? { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "probe", version: "1" } }
           : { tools: [{ name: "probe", inputSchema: { type: "object" } }] };
@@ -430,14 +441,14 @@ describe("Tier 3 Live codex.exe app-server E2E (Task 13, 0 LLM tokens)", () => {
     const transport = new WorkerTransport(server.appServer, server.store, async () => {
       throw new Error("Unexpected coordinator lookup");
     });
-    const spawnWorker = async (name: string, forkSource?: string) => {
+    const spawnWorker = async (name: string, forkSource?: string, mcpAllowlist?: string[]) => {
       const member = server.store.addMember({
         swarmId, logicalName: name, parentInstanceId: COORDINATOR_INSTANCE_ID,
         runState: "waiting", model: "gpt-5.4", sandboxMode: "read-only",
-        workspaceMode: "inherit", workspacePath: repoDir
+        workspaceMode: "inherit", workspacePath: repoDir, mcpAllowlist
       });
       const { threadId } = await transport.spawnOrFork({
-        swarm, forkSource, cwd: repoDir, model: member.model, modelProvider: null,
+        swarm, forkSource, cwd: repoDir, model: member.model, modelProvider: null, mcpAllowlist,
         sandbox: member.sandboxMode, developerInstructions: buildWorkerDeveloperInstructions(), member
       });
       await server.appServer.request("thread/inject_items", {
@@ -446,7 +457,7 @@ describe("Tier 3 Live codex.exe app-server E2E (Task 13, 0 LLM tokens)", () => {
       });
       return server.store.updateMemberRuntime(swarmId, member.instanceId, { threadId });
     };
-    const worker = await spawnWorker("parent");
+    const worker = await spawnWorker("parent", undefined, ["probe"]);
     const child = await spawnWorker("child", worker.logicalName);
     const templateId = server.store.getSwarm(swarmId)!.workerTemplateThreadId!;
     expect(templateId).toBeTruthy();
@@ -459,15 +470,20 @@ describe("Tier 3 Live codex.exe app-server E2E (Task 13, 0 LLM tokens)", () => {
       });
       expect(attached.data.map((entry) => entry.id)).toContain(worker.threadId);
     };
-    const expectProbeTool = async (appServer: RunningSwarmMcpServer["appServer"], threadId: string) => {
+    const expectProbeAccess = async (
+      appServer: RunningSwarmMcpServer["appServer"], threadId: string, allowed: boolean
+    ) => {
       const { data } = await appServer.request<{
-        data: Array<{ name: string; tools: Record<string, unknown> }>;
+        data: Array<{ name: string; runtimeStatus?: string; tools: Record<string, unknown> }>;
       }>("mcpServerStatus/list", { threadId, detail: "toolsAndAuthOnly" });
-      expect(data.find((entry) => entry.name === "probe")?.tools).toHaveProperty("probe");
+      const probe = data.find((entry) => entry.name === "probe");
+      expect(Object.hasOwn(probe?.tools ?? {}, "probe")).toBe(allowed);
+      // An unavailable or broken server is not evidence of a denied grant.
+      if (!allowed) expect(probe?.runtimeStatus).toBe("disabled");
     };
     await expectHidden(server.appServer);
-    await expectProbeTool(server.appServer, worker.threadId!);
-    await expectProbeTool(server.appServer, child.threadId!);
+    await expectProbeAccess(server.appServer, worker.threadId!, true);
+    await expectProbeAccess(server.appServer, child.threadId!, false);
     await server.close();
 
     const restarted = await start();
@@ -476,7 +492,9 @@ describe("Tier 3 Live codex.exe app-server E2E (Task 13, 0 LLM tokens)", () => {
       throw new Error("Unexpected coordinator lookup");
     });
     await resumedTransport.resume(swarm, restarted.store.getMemberByInstanceId(swarmId, worker.instanceId)!);
-    await expectProbeTool(restarted.appServer, worker.threadId!);
+    await expectProbeAccess(restarted.appServer, worker.threadId!, true);
+    await resumedTransport.resume(swarm, restarted.store.getMemberByInstanceId(swarmId, child.instanceId)!);
+    await expectProbeAccess(restarted.appServer, child.threadId!, false);
     await restarted.close();
 
     const output = new PassThrough();
@@ -497,6 +515,10 @@ describe("Tier 3 Live codex.exe app-server E2E (Task 13, 0 LLM tokens)", () => {
     const codexHome = fs.mkdtempSync(path.join(os.tmpdir(), "codex-swarm-e2e-merge-codex-"));
     const swarmHome = fs.mkdtempSync(path.join(os.tmpdir(), "codex-swarm-e2e-merge-home-"));
     tempDirs.push(codexHome, swarmHome);
+    const acceptanceCmd =
+      process.platform === "win32"
+        ? "if (-not (Test-Path -LiteralPath 'src/feature.ts')) { exit 1 }; $c = Get-Content -LiteralPath 'src/feature.ts' -Raw; if ($c -notmatch 'SHIPPED_VALUE = 42') { exit 2 }"
+        : "test -f src/feature.ts && grep -q 'SHIPPED_VALUE = 42' src/feature.ts";
 
     const isolatedEnv: NodeJS.ProcessEnv = {
       ...process.env,
@@ -510,6 +532,7 @@ describe("Tier 3 Live codex.exe app-server E2E (Task 13, 0 LLM tokens)", () => {
       swarmHome,
       codexBin,
       env: isolatedEnv,
+      acceptanceApproval: { cwd: repoDir, command: acceptanceCmd },
       handles: serverHandles
     });
 
@@ -576,10 +599,7 @@ describe("Tier 3 Live codex.exe app-server E2E (Task 13, 0 LLM tokens)", () => {
           action: "merge",
           name: "author",
           strategy: "merge-no-ff",
-          acceptance_cmd:
-            process.platform === "win32"
-              ? "if (-not (Test-Path -LiteralPath 'src/feature.ts')) { exit 1 }; $c = Get-Content -LiteralPath 'src/feature.ts' -Raw; if ($c -notmatch 'SHIPPED_VALUE = 42') { exit 2 }"
-              : "test -f src/feature.ts && grep -q 'SHIPPED_VALUE = 42' src/feature.ts"
+          acceptance_cmd: acceptanceCmd
         }
       });
       expect(mergeCall.result.isError).not.toBe(true);
@@ -706,11 +726,16 @@ describe("Tier 3 Live codex.exe app-server E2E (Task 13, 0 LLM tokens)", () => {
     };
     delete isolatedEnv.CODEX_THREAD_ID;
 
+    const acceptanceCmd =
+      process.platform === "win32"
+        ? "if (-not (Test-Path 'src/board.ts') -or -not (Test-Path 'src/timer.ts')) { exit 1 }; exit 0"
+        : "test -f src/board.ts && test -f src/timer.ts";
     const client = await createInProcessServerClient({
       cwd: repoDir,
       swarmHome,
       codexBin,
       env: isolatedEnv,
+      acceptanceApproval: { cwd: repoDir, command: acceptanceCmd },
       handles: serverHandles
     });
 
@@ -889,10 +914,7 @@ describe("Tier 3 Live codex.exe app-server E2E (Task 13, 0 LLM tokens)", () => {
           action: "merge",
           names: ["board", "timer"],
           strategy: "merge-no-ff",
-          acceptance_cmd:
-            process.platform === "win32"
-              ? "if (-not (Test-Path 'src/board.ts') -or -not (Test-Path 'src/timer.ts')) { exit 1 }; exit 0"
-              : "test -f src/board.ts && test -f src/timer.ts"
+          acceptance_cmd: acceptanceCmd
         }
       });
       expect(batchMergeCall.result.isError).not.toBe(true);

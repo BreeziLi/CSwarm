@@ -1,24 +1,112 @@
-# `codex-swarm`
+# CSwarm
 
 English | [简体中文](./README.zh-CN.md)
 
-[![CI](https://github.com/Anthemy/codex-swarm/actions/workflows/ci.yml/badge.svg)](https://github.com/Anthemy/codex-swarm/actions/workflows/ci.yml)
+[![CI](https://github.com/lmz-666-lmz/CSwarm/actions/workflows/ci.yml/badge.svg)](https://github.com/lmz-666-lmz/CSwarm/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](./LICENSE)
-[![Version](https://img.shields.io/badge/version-v0.6.0-0F766E.svg)](./CHANGELOG.md)
 [![Node.js](https://img.shields.io/badge/node-%3E%3D22.13.0-339933.svg)](https://nodejs.org/)
 [![Codex](https://img.shields.io/badge/OpenAI%20Codex-%3E%3D0.171.0-111827.svg)](https://github.com/openai/codex)
 
-**Lightweight, zero-daemon multi-agent swarm orchestrator for OpenAI Codex (`codex` CLI & Codex Desktop App) with portable one-command setup and high-efficiency parallel delivery.**
+CSwarm extends [Anthemy/codex-swarm](https://github.com/Anthemy/codex-swarm) with a native Codex skill, a visual handoff timeline, per-role model selection and research teams that adapt to the stage of a project. This is an independent community project.
 
-`codex-swarm` turns any Codex session into a coordinated multi-agent team over `codex app-server` v2 and stdio MCP—requiring **no background daemon**, **no C++ native addons**, and **no upstream `codex-rs` patches**. Workers run with a single runtime dependency (`zod`) atop Node.js 22 native `node:sqlite` WAL, collaborating via path-leased shared workspaces or isolated Git worktrees, an adversarial verifier refinement loop, and gated batch merges with live browser and terminal observability.
+![CSwarm Studio](./docs/assets/cswarm-handoffs.png)
 
----
+Example with synthetic data. A reviewer sends a counting error back to the writer. Solid lines show handoffs and dashed lines show planned dependencies.
+
+## Install from source with Node.js 22.13+ and pnpm 11
+
+```sh
+git clone https://github.com/lmz-666-lmz/CSwarm.git
+cd CSwarm
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm run build
+```
+
+Copy the built `dist/native/cswarm` directory to `~/.codex/skills/cswarm`. Review any existing installation before replacing it. Open a new Codex conversation and type `$cswarm` followed by your goal.
+
+## Use CSwarm directly in Codex
+
+Open your project in Codex and invoke the installed `$cswarm` skill with a goal.
+
+```text
+$cswarm Plan a 15-second campus film. Give @story the shots and @sound the audio, then verify the timing.
+```
+
+Follow up in the same conversation with “@story keep five seconds for the title and coordinate the cut with @sound”. The coordinator routes instructions to existing members where available and checks the affected work. Concurrency depends on the current Codex session. The skill uses the current account, model allowance and project permissions. No separate profile, MCP setup or browser is required.
+
+Describe software, film, coursework, research, design, writing or another project. Research roles adapt to the stage, from literature search and reproduction through experiments, analysis, writing and submission. You can specify roles, file access and expected output directly.
+
+When the desktop app supports a side panel, the coordinator opens the existing Studio board for the team. It reads local progress summaries supplied by the coordinator. Continue directing the team in the Codex conversation. A trusted standalone HTML preview can also open in an isolated frame without access to saved progress.
+
+### Model policy and handoffs
+
+Choose **模型策略** in the panel. Balanced keeps decisions and reviews on a high-capability model, uses medium effort for regular work and low effort for repetitive tasks. Economy favors a lightweight model for repetitive tasks. Quality raises effort. Inherit sends no extra model parameters. You can also set each tier and override individual workers. Native assignments resolve against the available models for the session. The current coordinator and existing threads keep their settings. Explicitly saving a default stores only the tier policy in `~/.cswarm/routing.json`. Named overrides stay with the team. Standalone Studio has its own settings and accepts model IDs supported by that profile.
+
+The native side panel opens on the handoff graph. Solid lines count directed deliveries. Dashed lines show planned dependencies. Select a member or scrub the timeline to inspect messages. The coordinator provides progress snapshots. The displayed settings describe assignments and do not measure token usage or savings.
+
+## Optional CSwarm Studio
+
+After building, run `node dist/cli.js studio --project "/path/to/project"`. On Windows, open `CSwarm.cmd` or drag a project folder onto it. Use `--no-open` to print the loopback URL without opening it. Keep this URL private. Stop the service with Ctrl+C.
+
+Start a conversation by typing a goal or `/cswarm` in Studio. One service can keep up to three teams active across projects. Follow up with a member or address `@all`. The board shows deliveries within Studio. Regular Codex conversations run separately. Conversation members work read-only. Once you receive a result, you can separately authorize a project edit. Turn limits do not cap requests or charges.
+
+### Manual planning
+
+Enter any goal, choose an optional preset, and edit roles and dependencies. The seven starting points cover software, video, coursework, research, design, writing and other projects. Open `dist/swarm.html` for standalone planning and copying an execution prompt into an existing Codex session. That session runs separately. The hosted local inventory uses parallel Node workers to inspect filenames and sizes without model calls.
+
+For integrated control, sign in using a dedicated Codex profile (`CSwarm-Login.cmd` on Windows, default `~/.codex-swarm/profile`, or pass `--profile DIR`). Optional model-assisted planning and team execution have separate confirmations. Each batch starts fresh Codex threads, shares a board, and forwards dependency results to later batches. Add read-only members, send guidance, pause after the batch, resume, request scoped rework, stop, and download deliveries. Optional automatic review permits one rework cycle per run.
+
+Use trusted projects only. Model requests consume quota and can include project data. Native tools may read outside the project. Workers default to read-only with at most one explicitly selected workspace writer. A reported delivery needs independent checks for actual edits and validation. The session survives page reloads while the server is alive. Export plaintext results before closing it. Imports restore plans without write privileges, automatic rework or live history.
+
+## Offline research team planner
+
+### V1.5 task workspace
+
+Open `dist/research.html` after building and choose **任务工作台**. The browser can replay a synthetic review, package your selected plan and evidence, and display a saved report. Only the CLI can launch workers. To try the local simulation, use a new run directory under an existing private location.
+
+```bash
+node dist/cli.js research-run demo --dir "$HOME/cswarm-demo-01" --steps 3
+node dist/cli.js research-run status --dir "$HOME/cswarm-demo-01"
+node dist/cli.js research-run resume --dir "$HOME/cswarm-demo-01"
+node dist/cli.js research-run status --dir "$HOME/cswarm-demo-01" --json > "$HOME/cswarm-demo-01/report.json"
+```
+
+The demo deliberately misreports 5/8 as 6/8. The reviewer returns just that task. The coordinator retains the original and includes only accepted versions in the findings. This exercises the workflow with synthetic data and no model calls.
+
+For live Codex, export a task package using **准备任务包**. It holds the planning input under `plan`, a `version`, 1–16 inline evidence items with `id` and `text`, and an optional `maxRevisions` (0–2, default 1). The file must be UTF-8 JSON up to 64 KiB. Require at least one author and one independent reviewer. Use a signed-in isolated profile (default `~/.codex-swarm/profile`, or pass `--profile`) with worker network and MCP allowlists unset.
+
+```bash
+node dist/cli.js research-run start --input "$HOME/task.json" --dir "$HOME/cswarm-run-01" --steps 1
+```
+
+Check the preview and input before appending `--confirm <code>` to the same command. The code binds the request to the current snapshot and parameters. Live resume requires fresh confirmation. Omit `--steps` to continue until completion or a pause. Failed or interrupted calls can cost extra on retry. A blocked or paused execution exits with code 2. Input or storage errors return 1.
+
+All members and the model provider receive the goal, constraints and **all** supplied evidence. Review and revision prompts include the relevant prior work. Use only materials cleared for this audience. Separate read-only worker threads, private boards and restricted tools cannot guarantee isolation of native Codex history or built-in capabilities. SQLite checkpoints store plain text. Keep packages, reports and run directories private. Approval by all reviewers records a workflow decision. Authors should still verify the findings.
+
+### Plan only
+
+After building, open `dist/research.html` directly in a browser. The standalone Chinese interface shares its rules with the CLI. It needs no server, Codex profile, login or model. Choose a stage, add evidence conditions, pin or exclude roles, and compare team changes. Expand each assignment to see its rationale, output and acceptance criteria.
+
+```bash
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm run build
+node dist/cli.js research "Safety improved but task completion dropped" --pin cost --parallel 2
+node dist/cli.js research --catalog
+node dist/cli.js research --input cswarm-research.json --stage analysis --signals missing --json
+```
+
+The planner matches Chinese and English phrases to eight stages, twelve conditions and 25 roles. Rules can misinterpret nuanced language. Manual stage selection takes precedence, extra signals supplement detected ones, and role lists override the corresponding text preferences. Waves allow one to eight members. Independent reviewers follow authors. No plan initiates work, verifies data, allocates resources or grants permissions. Resource assumptions reset after edits to the goal or stage in the browser.
+
+Saving a configuration downloads a plain-text JSON file **including the original goal**. Keep it private. Reuse it in the browser or with `--input` (UTF-8 JSON object up to 64 KiB). CLI flags override matching fields. Shell history may record positional goals. Copied plans and CLI output omit the original goal but can reveal research topics.
+
+## Upstream codex-swarm and standalone MCP mode
+
+CSwarm builds on [Anthemy/codex-swarm](https://github.com/Anthemy/codex-swarm). The following commands, benchmarks and `$swarm` skill cover the upstream MCP workflow. For normal Codex conversations use `$cswarm`.
 
 ## Highlights
 
 - **Lightweight & Zero-Daemon**: Runs as a single-process stdio MCP server (`dist/mcp-server.js`) tied cleanly to the Codex session lifecycle—only one runtime dependency (`zod`), built-in `node:sqlite` WAL storage, `child_node_max = 1`, `WAL = 0 B` after closeout, zero C++ native addons, and zero upstream `codex-rs` patches.
-- **Portable, One-Command Setup**: Works on macOS, Linux, and Windows via `node dist/cli.js install` + `doctor`. Automatically backs up `~/.codex/config.toml`, surgically registers `[mcp_servers.swarm]`, syncs `$swarm`, isolates all runtime state/worktrees outside target repos (`~/.codex-swarm/`), and removes cleanly with `codex-swarm uninstall`.
-- **Proven Speed, Efficiency & Quality Gains**: Up to **+25.4%** blind-evaluated visual/UX quality over built-in subagents (**+53.4%** over single session, `8/8` first-place sweep), **-43.4%** uncached input tokens, **-52.3%** coordinator spend, **-67.8%** cumulative image retransmission bandwidth, and **15–17 min** 4-author parallel integration.
+- **Isolated configuration**. This local variant uses `~/.codex-swarm/profile` by default. Only an explicit `--codex-home` selects another profile.
 
 ---
 
@@ -43,7 +131,9 @@ English | [简体中文](./README.zh-CN.md)
 
 ---
 
-## Benchmarks (Controlled Double-Blind Evaluations)
+## Upstream MCP benchmarks
+
+These results were reported by Anthemy for codex-swarm. CSwarm has no independent cost or quality benchmark yet.
 
 All benchmarks were executed from identical baseline commits, identical task specifications, the same frontier reasoning model (`reasoning_effort: high`), `codex-cli 0.171.0`, and isolated `CODEX_HOME` profiles. Functional gates ran via automated headless Chrome CDP suites, and visual/UX quality was scored independently by two isolated blind judges (`0–10` per view with forced non-tied rankings).
 
@@ -107,13 +197,13 @@ flowchart LR
 
 - **Single-Process Stdio MCP (`dist/mcp-server.js`)**: Spawned by Codex on session start and torn down cleanly on `stdin` EOF—no background daemon, no IPC socket files, and no secret files on disk.
 - **Attached Persistent Worker Chats**: Workers are created via `thread/fork(attachToSource: true)` so they stay out of the main Codex chat list while preserving full turn history. Workers expose three dynamic tools (`swarm`, `post_message`, `read_board`), park after each turn, and wake on `@mention`.
-- **Capability Inheritance & `skills`**: By default, workers inherit configured MCP servers, plugins, skills, and network access (`swarm` / `swarm_direct` stay disabled inside workers to prevent recursive bootstrap). Set `worker_mcp_allowlist`, `CODEX_SWARM_WORKER_MCP_ALLOWLIST`, or per-member `mcp_allowlist` to restrict servers/plugins, or pass `skills: ["..."]` to attach native `SkillUserInput` entries on the initial turn.
+- **Worker permissions**. Sandbox networking, web search, nested native delegation and external tools are off by default. MCP servers and plugins need both host permission and a member request. Workers can still request helpers through the dynamic `swarm` tool. Skills can be attached explicitly.
 - **Direct Relational SQLite WAL (`state-v3.sqlite`)**: Uses Node.js 22 built-in `node:sqlite` (`DatabaseSync` in WAL mode) with indexed recipient tables for fast `@mention` and unread lookups across long sessions.
 - **Adaptive Workspace Isolation**:
-  - `workspace: "inherit"` + `owned_paths`: Validates disjoint globs at `add` time (`OWNED_PATHS_CONFLICT`), narrows sandbox `writableRoots`, and audits per-turn `fileChange` events and workspace diffs.
+  - `workspace: "inherit"` + `owned_paths`: Validates disjoint globs at `add` time (`OWNED_PATHS_CONFLICT`), narrows sandbox `writableRoots` when directories can be inferred, and audits per-turn `fileChange` events and workspace diffs.
   - `workspace: "share"`: Creates isolated Git worktrees under `~/.codex-swarm/worktrees/` with automatic Git-ignored dependency junctions (`node_modules`, `.venv`, `venv`).
   - `workspace: "branch"`: Creates standalone `git clone --no-hardlinks` copies when isolated Git index state is needed.
-- **Batch Operations & Adversarial Verification**: Batch `add{members}`, batch `merge{names, acceptance_cmd}` (with atomic rollback to `preBatchHead` on conflict or failed gate), and batch `kill{names | all_workers}`. Reviewer names (`verifier`, `reviewer`, `auditor`, `scout`, `inspector`, `attacker`) default to `sandbox: "read-only"` and receive the Adversarial Verifier Protocol.
+- **Batch Operations & Adversarial Verification**: Batch `add{members}`, batch `merge{names, acceptance_cmd}` (attempts to restore `preBatchHead` on failure, leaving any external script effects intact), and batch `kill{names | all_workers}`. Reviewer names (`verifier`, `reviewer`, `auditor`, `scout`, `inspector`, `attacker`) default to `sandbox: "read-only"` and receive the Adversarial Verifier Protocol.
 - **Zero-Token `DeterministicMonitor` & In-Place Model Hot-Swap**: Tracks `thread/compacted` degradation (`compaction_count > 2`), `[quota]` errors, unaddressed posts, unanswered `@mention`s, and dependency cycles (`[stall]`), and swaps models in-place via `thread/settings/update` (falling back to `thread/resume` when stopped).
 
 For module boundaries, schema details, and state transitions, see [docs/architecture.md](./docs/architecture.md).
@@ -134,9 +224,7 @@ For module boundaries, schema details, and state transitions, see [docs/architec
 ### macOS / Linux (`bash` / `zsh`)
 
 ```bash
-git clone https://github.com/Anthemy/codex-swarm.git
-cd codex-swarm
-pnpm install
+pnpm install --frozen-lockfile --ignore-scripts
 pnpm run build
 node dist/cli.js install
 node dist/cli.js doctor
@@ -145,9 +233,7 @@ node dist/cli.js doctor
 ### Windows (`PowerShell`)
 
 ```powershell
-git clone https://github.com/Anthemy/codex-swarm.git
-cd codex-swarm
-pnpm install
+pnpm install --frozen-lockfile --ignore-scripts
 pnpm run build
 node dist/cli.js install
 node dist/cli.js doctor
@@ -163,17 +249,36 @@ codex-swarm doctor
 
 ### What `codex-swarm install` Does
 
-1. Backs up any existing `~/.codex/config.toml` to `~/.codex/config.toml.bak-codex-swarm-YYYYMMDD-HHmmss`.
-2. Surgically inserts or updates `[mcp_servers.swarm]` in `~/.codex/config.toml` pointing to `dist/mcp-server.js`, preserving existing comments, key ordering, single-quoted Unicode/Windows paths, and all other `[mcp_servers.*]` blocks.
-3. Syncs `skills/swarm/SKILL.md` and `skills/swarm/agents/openai.yaml` into `~/.codex/skills/swarm/`.
+Run the commands above from this modified checkout. Installation registers MCP and the skill in `~/.codex-swarm/profile` by default. Existing configuration is backed up before a change. An ownership receipt prevents silent replacement of other registrations or edited managed files. Uninstall removes only verified managed content. Bulk `--purge-data` is disabled. Use the same explicit `--codex-home <dir>` across install, doctor, uninstall and clean if opting into another profile.
 
-To revert cleanly at any time, run `codex-swarm uninstall` (or `codex-swarm uninstall --purge-data` to also remove `~/.codex-swarm`).
+Launch a new Codex session from a separate terminal. Use the path printed by install if customized. Existing desktop sessions keep their original profile. A separate sign-in may be needed.
+
+```powershell
+$env:CODEX_HOME = "$HOME/.codex-swarm/profile"
+# Uncomment for an in-memory board before launching Codex
+# $env:CODEX_SWARM_PRIVATE_BOARD = "1"
+codex
+```
+
+```bash
+# Uncomment for an in-memory board before launching Codex
+# export CODEX_SWARM_PRIVATE_BOARD=1
+CODEX_HOME="$HOME/.codex-swarm/profile" codex
+```
+
+### Runtime and retention
+
+- Workers default to no external tools or sandbox network. Before launch a host can set `CODEX_SWARM_WORKER_NETWORK_ALLOWLIST=literature` for a specific worker name. Recheck before reusing that name. Approved tools can have independent network access. Model requests still go to the provider.
+- Merges with `acceptance_cmd` require a one-use host approval. For a dedicated stdio process the host can launch `node dist/cli.js serve --approve-acceptance-cwd "/absolute/repo" --approve-acceptance-command "pnpm run typecheck"`. Only the client connected to this stdio process receives the grant. Other running servers remain unchanged. The real directory and command must match exactly. Approval is consumed on the first matching attempt. Denial stops the merge before changes. Ordinary merges with no check remain possible. Review scripts and proposed changes before granting host execution. Keep these options out of persistent launch configurations.
+- The default SQLite file holds messages, plans, paths and live board credentials. Keep board URLs and exports private. Access private boards via the current session’s `board_url` until shutdown. The disk-backed `list`, `board`, `watch`, `export` and `clean` commands cannot see them even while running. Codex thread history and workspaces can persist separately. Retire workers and manage workspaces before exit.
+- `export` writes message bodies in plain text. Receipt digests detect changes without providing encryption or proof of origin. `privacy-clear` previews the diagnostic log or a named export. Add `--confirm` to delete only those files. Unrecognized legacy logs and changed or unreceipted exports are preserved.
+- `clean` deletes worker chats, workspaces and database records for one swarm. Save results first. Remaining isolated workspaces block cleanup unless forced. Forcing cleanup can discard unmerged work.
 
 ---
 
-## Using `$swarm` in Codex
+## Using `$swarm` in the separate upstream MCP profile
 
-Invoke `$swarm` explicitly in Codex CLI or Codex Desktop App when a task benefits from parallel module owners, worktree isolation, or an adversarial verifier pass:
+Invoke `$swarm` explicitly in a session using the registered profile when a task benefits from parallel module owners, worktree isolation, or an adversarial verifier pass:
 
 ```text
 $swarm Write shared contracts and types first, then add core, api, and ui in one batch using inherit + owned_paths (or share worktrees for overlapping refactors); once integrated, spawn an adversarial verifier for peer review and summarize the verified results.
@@ -205,23 +310,26 @@ $swarm Write shared contracts and types first, then add core, api, and ui in one
 
 ```text
 codex-swarm install                      Register [mcp_servers.swarm] and sync $swarm skill
-codex-swarm uninstall [--purge-data]     Remove [mcp_servers.swarm] and $swarm skill
+codex-swarm uninstall                   Remove only owned configuration and skill files
 codex-swarm doctor                       Verify Node, node:sqlite, codex binary, config.toml, and skill
-codex-swarm serve                        Run stdio MCP server directly
-codex-swarm list [--all] [--json]        List swarms from SQLite WAL (offline-capable)
+codex-swarm serve [--private-board]     Local stdio MCP, optionally with the board in memory
+codex-swarm list [--all] [--json] [--verbose]   Summary by default, opt into names and paths in text mode
 codex-swarm board [swarmId] [--no-open]  Open live Web board or serve read-only offline Web board
 codex-swarm watch [swarmId]              Stream live SSE or tail SQLite WAL directly in terminal
 codex-swarm export <swarmId>             Export board.jsonl and members.json from SQLite
 codex-swarm clean <swarmId> [--force]    Clean attached worker chats, workspaces, and SQLite records
+codex-swarm privacy-clear logs [--confirm]
+codex-swarm privacy-clear exports <swarmId> [--confirm]
 ```
 
 | Variable | Description |
 | :--- | :--- |
 | `CODEX_SWARM_HOME` | Override runtime state directory (defaults to `~/.codex-swarm`). |
 | `CODEX_SWARM_CODEX_BIN` | Explicit path to the native `codex` / `codex.exe` binary. |
-| `CODEX_APP_SERVER_URL` | Optional `ws://` URL to connect to a shared `codex app-server --listen ws://...` instead of spawning `stdio://`. |
-| `CODEX_HOME` | Override Codex configuration directory (defaults to `~/.codex`). |
-| `CODEX_SWARM_WORKER_MCP_ALLOWLIST` | Comma-separated MCP server/plugin allowlist for workers (empty string disables inherited optional servers). |
+| `CODEX_HOME` | Set this in a dedicated shell for Codex. The installer ignores an inherited value. |
+| `CODEX_SWARM_WORKER_MCP_ALLOWLIST` | Comma-separated host ceiling on MCP servers and plugins. The worker must also request the name via `mcp_allowlist`. |
+| `CODEX_SWARM_WORKER_NETWORK_ALLOWLIST` | Exact worker names with sandbox network access, comma-separated. No wildcards. |
+| `CODEX_SWARM_PRIVATE_BOARD` | Set to `1` for an in-memory board and no swarm error logs. |
 
 ---
 
@@ -229,8 +337,7 @@ codex-swarm clean <swarmId> [--force]    Clean attached worker chats, workspaces
 
 - **Loopback-Only Web Server**: Binds strictly to `127.0.0.1` with a per-session random bearer token (`?token=...` / `X-Swarm-Ui-Token`), `Origin`/`Host` validation on mutations, and a strict Content Security Policy (`script-src 'self'`).
 - **Allowlisted Artifact Serving**: `/api/swarms/:swarmId/frame` canonicalizes paths via `fs.realpathSync.native` and serves image extensions only inside the swarm's repo, worktree, or state directory.
-- **Workspace & Dirty-Worktree Guards**: `owned_paths` bounds writable sandbox roots and audits post-turn diffs; non-force `kill` archives uncommitted worktree changes to `refs/swarm-archive/...` and rejects deletion with `DIRTY_WORKTREE_GUARD`.
-- **Zero Telemetry**: All state stays local on your machine. See [SECURITY.md](./SECURITY.md) for reporting vulnerabilities.
+- **Workspace & Dirty-Worktree Guards**: `owned_paths` narrows writable directories where possible and audits post-turn diffs. Root files or broad patterns can leave the whole workspace writable. Non-force `kill` archives uncommitted worktree changes to `refs/swarm-archive/...` and rejects deletion with `DIRTY_WORKTREE_GUARD`.
 
 ---
 

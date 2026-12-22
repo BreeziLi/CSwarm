@@ -1,3 +1,4 @@
+// Modified by CSwarm from Anthemy/codex-swarm.
 import { execFile, spawn } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -24,6 +25,7 @@ import {
   normalizeRepoRelativePath
 } from "../shared/paths.js";
 import type { SwarmStore } from "../store/swarm-store.js";
+import { AcceptanceGate, acceptanceEnvironment, type AcceptanceApproval } from "./approval-acceptance.js";
 
 const MAX_CMD_OUTPUT_TAIL_CHARS = 4_096;
 const CANDIDATE_DEPENDENCY_DIRS = ["node_modules", ".venv", "venv"] as const;
@@ -129,6 +131,7 @@ export interface WorkspaceManagerOptions {
   gitBin?: string;
   pwshBin?: string;
   acceptanceTimeoutMs?: number;
+  acceptanceApproval?: AcceptanceApproval;
 }
 
 export class WorkspaceManager implements IWorkspaceManager {
@@ -137,6 +140,7 @@ export class WorkspaceManager implements IWorkspaceManager {
   private readonly gitBin: string;
   private readonly pwshBin: string;
   private readonly acceptanceTimeoutMs: number;
+  private readonly acceptanceGate: AcceptanceGate;
 
   public constructor(options: WorkspaceManagerOptions) {
     this.store = options.store;
@@ -144,6 +148,7 @@ export class WorkspaceManager implements IWorkspaceManager {
     this.gitBin = options.gitBin ?? resolveDefaultGitBin();
     this.pwshBin = options.pwshBin ?? resolveDefaultPwshBin();
     this.acceptanceTimeoutMs = options.acceptanceTimeoutMs ?? ACCEPTANCE_CMD_TIMEOUT_MS;
+    this.acceptanceGate = new AcceptanceGate(options.acceptanceApproval);
   }
 
   public async detectGitRepoRoot(cwd: string): Promise<string | null> {
@@ -589,6 +594,7 @@ export class WorkspaceManager implements IWorkspaceManager {
       );
     }
 
+    const approved = this.acceptanceGate.take(params.targetCwd, params.acceptanceCmd);
     const targetPorcelain = (
       await this.runGit(["-C", params.targetCwd, "status", "--porcelain", "-uall"])
     ).stdout;
@@ -850,10 +856,9 @@ export class WorkspaceManager implements IWorkspaceManager {
       }
 
       let acceptanceExitCode: number | null = null;
-      if (params.acceptanceCmd !== undefined && params.acceptanceCmd.trim().length > 0) {
-        const gateResult = await this.runAcceptanceCommand(
-          params.acceptanceCmd,
-          params.targetCwd
+      if (approved) {
+        const gateResult = await this.runAcceptanceCommand(approved.command, approved.cwd).catch(
+          (error: unknown) => ({ exitCode: null, timedOut: false, outputTail: String(error) })
         );
         if (gateResult.timedOut || gateResult.exitCode !== 0) {
           await rollbackTarget();
@@ -1350,8 +1355,9 @@ export class WorkspaceManager implements IWorkspaceManager {
           "-Command",
           `${PWSH_UTF8_PREAMBLE}${acceptanceCmd}`
         ]
-      : ["-lc", acceptanceCmd];
+      : ["-c", acceptanceCmd];
 
+    const env = acceptanceEnvironment(process.env);
     return new Promise((resolve) => {
       let outputTail = "";
       let timedOut = false;
@@ -1370,7 +1376,7 @@ export class WorkspaceManager implements IWorkspaceManager {
 
       const child = spawn(bin, args, {
         cwd,
-        env: { ...process.env },
+        env,
         shell: false,
         windowsHide: true,
         stdio: ["ignore", "pipe", "pipe"]
@@ -1381,6 +1387,7 @@ export class WorkspaceManager implements IWorkspaceManager {
         if (isWin && child.pid) {
           try {
             spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
+              env,
               shell: false,
               windowsHide: true,
               stdio: "ignore"

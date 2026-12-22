@@ -1,3 +1,4 @@
+// Modified by CSwarm from Anthemy/codex-swarm.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -48,12 +49,47 @@ const SYNTHETIC_ROLLOUT_USER_TAGS = [
   "collaboration_mode"
 ] as const;
 
-function parseEnvMcpAllowlist(raw: string | undefined): string[] {
+function parseHostAllowlist(raw: string | undefined): string[] {
   if (!raw) return [];
   return raw
     .split(",")
     .map((entry) => entry.trim())
-    .filter(Boolean);
+    .filter((name) => name && name !== "*");
+}
+
+function workerNetworkAccess(member: MemberRecord): boolean {
+  return parseHostAllowlist(process.env.CODEX_SWARM_WORKER_NETWORK_ALLOWLIST)
+    .includes(member.logicalName);
+}
+
+function requireWorkerSandbox(mode: SandboxMode): void {
+  if (mode !== "read-only" && mode !== "workspace-write") {
+    throw new SwarmError(
+      "PERMISSION_DENIED",
+      "Workers require a read-only or workspace-write sandbox.",
+      { reason: "WORKER_SANDBOX_REQUIRED" }
+    );
+  }
+}
+
+function isConfigObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+// Codex splits dotted override keys on every dot. Preserve literal IDs (e.g. a
+// marketplace domain) by sending the entire group as a table in that case.
+function setCapabilityOverrides(
+  overrides: Record<string, unknown>,
+  group: "plugins" | "mcp_servers",
+  toggles: ReadonlyMap<string, boolean>
+): void {
+  if ([...toggles.keys()].some((name) => name.includes("."))) {
+    overrides[group] = Object.fromEntries(
+      [...toggles].map(([name, enabled]) => [name, { enabled }])
+    );
+    return;
+  }
+  for (const [name, enabled] of toggles) overrides[group + "." + name + ".enabled"] = enabled;
 }
 
 function normalizeMcpAllowlist(raw: readonly string[] | undefined): string[] {
@@ -115,9 +151,9 @@ const STATIC_WORKER_DEVELOPER_INSTRUCTIONS = [
 ].join("\n");
 
 const VERIFIER_ROLE_ADDENDUM = [
-  `[Adversarial Verifier Protocol — do not edit source files; write temp scripts/images outside the repo]`,
+  `[Adversarial Verifier Protocol — keep checks read-only. Ask the coordinator for a separate scoped writer if files must be created.]`,
   `- Core verification: audit the real implementation against the user spec and diff with concrete commands, boundary/error-path runtime probes, and contract/concurrency/security checks. Report exact commands, observed outputs, and any unrun checks; never weaken or rewrite failing assertions.`,
-  `- Mandatory Top-3 Defect Gate: before posting @coordinator [done], explicitly rank the Top-3 concrete correctness, edge-case, performance, or UX defects with reproducible evidence (commands/metrics/pixel proof) and file:line. Send peer kind:"review" (delivery:"queue", no @coordinator CC) to owning @<author>(s) for EVERY P0/P1 or clearly visible defect, wait for their fix, and re-verify before/after.`,
+  `- Mandatory Top-3 Defect Gate: before posting @coordinator [done], rank up to three concrete correctness, edge-case, performance, or UX defects with reproducible evidence (commands/metrics/pixel proof) and file:line. Report zero if none are substantiated. Send peer kind:"review" (delivery:"queue", no @coordinator CC) to owning @<author>(s) for EVERY P0/P1 or clearly visible defect, wait for their fix, and re-verify before/after.`,
   `- For web/UI/interactive visual deliverables: keep <= 4 total JPEG images in conversation history — up to 2 single-pass 2x2 JPEG sheets (>= 640x360/tile) covering BOTH key feature/preset views AND the default live/start view + secondary overlays at desktop (1440x900) and compact (1280x720) viewports, plus at most 1–2 composite detail-crop JPEGs combining fine text/layout/HUD seam crops (never load 8–12 separate crop files). Probe real user interactions & edge states (modal/dialog open/close, empty/error/reset transitions, keyboard/pointer flows, and rendered bounding-box overlap across ALL visible UI/overlay/modal elements at both viewports) and check visual craft, contrast, and clipping.`
 ].join("\n");
 
@@ -365,7 +401,6 @@ export function extractInjectableHistoryItems(
 }
 
 export class WorkerTransport {
-  private baseConfig?: Promise<ConfigReadResponse["config"]>;
   private readonly memberMcpAllowlists = new Map<string, string[]>();
   private readonly skillCache = new Map<string, Promise<SkillMetadataEntry[]>>();
   private readonly workerTemplateStarts = new Map<string, Promise<string>>();
@@ -381,7 +416,6 @@ export class WorkerTransport {
   ) {}
 
   public reset(): void {
-    this.baseConfig = undefined;
     this.skillCache.clear();
     this.coordinatorHistoryInFlight.clear();
   }
@@ -390,67 +424,69 @@ export class WorkerTransport {
     this.memberMcpAllowlists.delete(memberAllowlistKey(swarmId, instanceId));
   }
 
-  private async readBaseConfig(): Promise<{ config: ConfigReadResponse["config"]; failed: boolean }> {
-    let pending = this.baseConfig;
-    if (!pending) {
-      pending = this.appServer
-        .request<ConfigReadResponse>("config/read", { includeLayers: false })
-        .then((res) => res?.config ?? {});
-      this.baseConfig = pending;
-    }
+  private async readBaseConfig(cwd: string): Promise<ConfigReadResponse["config"]> {
+    // Read at each launch/resume. Different worktrees may have different
+    // project settings, and capabilities can change between worker turns.
     try {
-      return { config: await pending, failed: false };
-    } catch {
-      if (this.baseConfig === pending) {
-        this.baseConfig = undefined;
+      const { config } = await this.appServer.request<ConfigReadResponse>(
+        "config/read", { includeLayers: false, cwd }
+      );
+      if (
+        isConfigObject(config) &&
+        (config.mcp_servers === undefined || isConfigObject(config.mcp_servers)) &&
+        (config.plugins === undefined || isConfigObject(config.plugins))
+      ) {
+        return config;
       }
-      return { config: {}, failed: true };
+    } catch {
+      // Do not expose config content or fall back to unrestricted inheritance.
     }
+    throw new SwarmError(
+      "APP_SERVER_RPC_ERROR",
+      "Worker blocked because config/read did not return a usable workspace configuration.",
+      { reason: "WORKER_CONFIG_UNAVAILABLE" }
+    );
   }
 
   private async config(
-    memberAllowlist?: readonly string[],
-    restrictInheritedCapabilities = false
+    cwd: string,
+    memberAllowlist: readonly string[] = DEFAULT_WORKER_MCP_ALLOWLIST,
+    networkAccess = false
   ): Promise<Record<string, unknown>> {
-    const { config: base, failed } = await this.readBaseConfig();
-    const allow = new Set<string>([
-      ...DEFAULT_WORKER_MCP_ALLOWLIST,
-      ...(base.worker_mcp_allowlist ?? []),
-      ...parseEnvMcpAllowlist(process.env.CODEX_SWARM_WORKER_MCP_ALLOWLIST),
-      ...normalizeMcpAllowlist(memberAllowlist)
-    ]);
-    allow.delete("swarm");
-    allow.delete("swarm_direct");
-    const restrictCapabilities =
-      restrictInheritedCapabilities ||
-      base.worker_mcp_allowlist !== undefined ||
-      parseEnvMcpAllowlist(process.env.CODEX_SWARM_WORKER_MCP_ALLOWLIST).length > 0;
-
-    const overrides: Record<string, unknown> = {};
-    if (failed) {
-      // Never synthesize mcp_servers.swarm_direct when absent from config.toml (Codex rejects empty transport).
-      overrides["mcp_servers.swarm.enabled"] = false;
-    }
-    if (process.platform === "win32") overrides["windows.sandbox"] = "unelevated";
-    for (const name of Object.keys(base.mcp_servers ?? {})) {
-      if (
-        name === "swarm" ||
-        name === "swarm_direct" ||
-        (restrictCapabilities && !allow.has(name))
-      ) {
-        overrides["mcp_servers." + name + ".enabled"] = false;
-      }
-    }
-    for (const name of restrictCapabilities ? Object.keys(base.plugins ?? {}) : []) {
-      if (!allow.has(name)) overrides["plugins." + name + ".enabled"] = false;
-    }
-    if (restrictCapabilities && base.worker_keep_skill_descriptions !== true) {
+    const base = await this.readBaseConfig(cwd);
+    // Project settings and worker tool calls may not grant capabilities.
+    const host = new Set(parseHostAllowlist(process.env.CODEX_SWARM_WORKER_MCP_ALLOWLIST));
+    const allow = new Set(normalizeMcpAllowlist(memberAllowlist).filter((name) => host.has(name)));
+    const overrides: Record<string, unknown> = {
+      "agents.enabled": false,
+      "features.multi_agent": false,
+      "features.multi_agent_v2": false,
+      "features.apps": false,
+      "features.skill_mcp_dependency_install": false,
+      "sandbox_workspace_write.network_access": networkAccess
+    };
+    if (!networkAccess) overrides.web_search = "disabled";
+    if (base.worker_keep_skill_descriptions !== true) {
       overrides["features.omit_skill_descriptions"] = true;
     }
-    if (restrictCapabilities) {
-      overrides["features.multi_agent"] = false;
-      overrides["features.multi_agent_v2"] = false;
+    const servers = new Map<string, boolean>();
+    for (const name of Object.keys(base.mcp_servers ?? {})) {
+      if (!allow.has(name)) servers.set(name, false);
     }
+    setCapabilityOverrides(overrides, "mcp_servers", servers);
+
+    // Also cover installed plugins with no explicit per-plugin config. Never
+    // re-enable a plugin that the effective host configuration has disabled.
+    const plugins = new Map<string, boolean>([["_default", false]]);
+    const defaults = base.plugins?._default;
+    const enabledByDefault = !isConfigObject(defaults) || defaults.enabled !== false;
+    for (const [name, value] of Object.entries(base.plugins ?? {})) {
+      if (name === "_default") continue;
+      const enabled = isConfigObject(value) && (value.enabled ?? enabledByDefault) === true;
+      plugins.set(name, enabled && allow.has(name));
+    }
+    setCapabilityOverrides(overrides, "plugins", plugins);
+    if (![...plugins.values()].includes(true)) overrides["features.plugins"] = false;
     return overrides;
   }
 
@@ -530,13 +566,14 @@ export class WorkerTransport {
     threadId: string,
     sandboxMode: SandboxMode,
     workspacePath: string,
-    ownedPaths: readonly string[]
+    ownedPaths: readonly string[],
+    networkAccess = false
   ): Promise<void> {
-    if (sandboxMode === "danger-full-access") return;
+    requireWorkerSandbox(sandboxMode);
     if (sandboxMode === "read-only") {
       await this.appServer.request("thread/settings/update", {
         threadId,
-        sandboxPolicy: { type: "readOnly", networkAccess: true }
+        sandboxPolicy: { type: "readOnly", networkAccess }
       });
       return;
     }
@@ -572,7 +609,7 @@ export class WorkerTransport {
       sandboxPolicy: {
         type: "workspaceWrite",
         writableRoots,
-        networkAccess: true,
+        networkAccess,
         excludeTmpdirEnvVar: false,
         excludeSlashTmp: false
       }
@@ -599,6 +636,8 @@ export class WorkerTransport {
     overrides?: { model?: string; modelProvider?: string | null }
   ): Promise<void> {
     if (!member.threadId) return;
+    requireWorkerSandbox(member.sandboxMode);
+    const networkAccess = workerNetworkAccess(member);
     const devInstructions = buildWorkerDeveloperInstructions();
     const model = overrides?.model ?? member.model;
     const modelProvider =
@@ -606,7 +645,6 @@ export class WorkerTransport {
     const memberAllowlist =
       member.mcpAllowlist ??
       this.memberMcpAllowlists.get(memberAllowlistKey(swarm.swarmId, member.instanceId));
-    const restrictInheritedCapabilities = memberAllowlist !== undefined;
 
     await this.appServer.request("thread/resume", {
       threadId: member.threadId,
@@ -616,14 +654,15 @@ export class WorkerTransport {
       sandbox: member.sandboxMode,
       approvalPolicy: "never",
       developerInstructions: devInstructions,
-      config: await this.config(memberAllowlist, restrictInheritedCapabilities),
+      config: await this.config(member.workspacePath, memberAllowlist, networkAccess),
       excludeTurns: true
     });
     await this.applyOwnedPathsSandbox(
       member.threadId,
       member.sandboxMode,
       member.workspacePath,
-      member.ownedPaths
+      member.ownedPaths,
+      networkAccess
     );
   }
 
@@ -748,7 +787,7 @@ export class WorkerTransport {
       modelProvider: modelProvider ?? undefined,
       sandbox: "read-only",
       approvalPolicy: "never",
-      config: await this.config([], true),
+      config: await this.config(swarm.cwd),
       dynamicTools: WORKER_DYNAMIC_TOOLS,
       ephemeral: false,
       historyMode: "paginated"
@@ -786,9 +825,11 @@ export class WorkerTransport {
     mcpAllowlist?: string[];
     codexHome?: string;
   }): Promise<{ threadId: string }> {
-    const restrictInheritedCapabilities = params.mcpAllowlist !== undefined;
-    const normalizedAllowlist = normalizeMcpAllowlist(params.mcpAllowlist);
-    if (params.mcpAllowlist !== undefined) {
+    requireWorkerSandbox(params.sandbox);
+    const networkAccess = workerNetworkAccess(params.member);
+    const requested = params.mcpAllowlist ?? params.member.mcpAllowlist;
+    const normalizedAllowlist = normalizeMcpAllowlist(requested);
+    if (requested !== undefined) {
       this.memberMcpAllowlists.set(
         memberAllowlistKey(params.swarm.swarmId, params.member.instanceId),
         normalizedAllowlist
@@ -806,7 +847,7 @@ export class WorkerTransport {
       sandbox: params.sandbox,
       approvalPolicy: "never" as const,
       developerInstructions: params.developerInstructions,
-      config: await this.config(normalizedAllowlist, restrictInheritedCapabilities)
+      config: await this.config(params.cwd, normalizedAllowlist, networkAccess)
     };
 
     let sourceThreadId: string;
@@ -906,7 +947,9 @@ export class WorkerTransport {
           );
         }
       }
-      await this.applyOwnedPathsSandbox(thread.id, params.sandbox, params.cwd, params.member.ownedPaths);
+      await this.applyOwnedPathsSandbox(
+        thread.id, params.sandbox, params.cwd, params.member.ownedPaths, networkAccess
+      );
       return { threadId: thread.id };
     } catch (error) {
       await this.appServer.request("thread/unsubscribe", { threadId: thread.id }).catch(() => undefined);

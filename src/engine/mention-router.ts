@@ -1,3 +1,4 @@
+// Modified by CSwarm from Anthemy/codex-swarm.
 import {
   COORDINATOR_INSTANCE_ID,
   COORDINATOR_LOGICAL_NAME,
@@ -59,7 +60,11 @@ export class MentionRouter implements IMentionRouter {
     this.store = store;
   }
 
-  public extractMentionTokens(text: string): {
+  public extractMentionTokens(text: string) {
+    return MentionRouter.extractMentionTokens(text);
+  }
+
+  public static extractMentionTokens(text: string): {
     names: string[];
     channels: string[];
     all: boolean;

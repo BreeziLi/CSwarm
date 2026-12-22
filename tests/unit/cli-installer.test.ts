@@ -1,3 +1,4 @@
+// Modified by CSwarm from Anthemy/codex-swarm.
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -108,7 +109,15 @@ describe("CodexInstaller (v0.4 zero-daemon)", () => {
     expect(updatedToml).toContain(`args = ["--no-warnings=ExperimentalWarning", ${JSON.stringify(expectedServer)}]`);
     expect(updatedToml).toContain("startup_timeout_sec = 30");
     expect(updatedToml).toContain("tool_timeout_sec = 3600");
-    expect(updatedToml).toContain("CODEX_APP_SERVER_URL");
+    expect(updatedToml).not.toContain("CODEX_APP_SERVER_URL");
+    expect(updatedToml).toContain(`"CODEX_HOME" = ${JSON.stringify(codexHome)}`);
+    expect(updatedToml).toContain(`"CODEX_SWARM_HOME" = ${JSON.stringify(swarmHome)}`);
+    const inherited = updatedToml.split("\n").find((line) => line.startsWith("env_vars = "));
+    expect(inherited).toContain('"CODEX_SWARM_WORKER_NETWORK_ALLOWLIST"');
+    expect(inherited).toContain('"CODEX_SWARM_WORKER_MCP_ALLOWLIST"');
+    expect(inherited).toContain('"CODEX_SWARM_PRIVATE_BOARD"');
+    expect(inherited).not.toContain('"CODEX_HOME"');
+    expect(inherited).not.toContain('"CODEX_SWARM_HOME"');
 
     const skillMdPath = path.join(codexHome, "skills", "swarm", "SKILL.md");
     const openaiYamlPath = path.join(codexHome, "skills", "swarm", "agents", "openai.yaml");
@@ -125,7 +134,7 @@ describe("CodexInstaller (v0.4 zero-daemon)", () => {
     expect(withoutFences.replace(/`[^`\n]+`/g, "")).not.toContain("$");
   });
 
-  it("creates fresh config.toml when absent and replaces mid-file [mcp_servers.swarm] + subtables cleanly", () => {
+  it("creates a fresh config but refuses to replace existing unowned MCP sections", () => {
     const freshCodexHome = makeTempDir("codex-home-fresh-");
     const freshSwarmHome = makeTempDir("swarm-home-fresh-");
     const freshRes = new CodexInstaller({
@@ -159,18 +168,16 @@ describe("CodexInstaller (v0.4 zero-daemon)", () => {
       "utf8"
     );
 
-    new CodexInstaller({
+    const before = fs.readFileSync(midConfigPath, "utf8");
+    const conflicting = new CodexInstaller({
       codexHome: midCodexHome,
       swarmHome: freshSwarmHome,
       repoRoot: worktreeRepoRoot,
       nodeExecPath: "C:\\NodeNew\\node.exe"
-    }).install();
-
-    const midPatched = fs.readFileSync(midConfigPath, "utf8");
-    expect(midPatched).toContain("# Keep this comment for omega");
-    expect(midPatched).not.toContain("[mcp_servers.swarm.env]");
-    expect(midPatched).not.toContain("legacy-node");
-    expect(midPatched).toContain('command = "C:\\\\NodeNew\\\\node.exe"');
+    });
+    expect(() => conflicting.install()).toThrow(/mcp_servers\.swarm/);
+    expect(fs.readFileSync(midConfigPath, "utf8")).toBe(before);
+    expect(fs.readdirSync(midCodexHome)).toEqual(["config.toml"]);
   });
 
   it("is idempotent on repeated install() and cleanly uninstalls [mcp_servers.swarm] & skill dir", () => {
@@ -197,8 +204,9 @@ describe("CodexInstaller (v0.4 zero-daemon)", () => {
     expect(afterUninstall).toContain("[mcp_servers.node_repl]");
     expect(afterUninstall).toContain("[mcp_servers.openchatcut]");
 
-    expect(installerB.uninstall({ purgeData: true }).purgedData).toBe(true);
-    expect(fs.existsSync(swarmHome)).toBe(false);
+    expect(afterUninstall).toBe(existingConfigFixture);
+    expect(() => installerB.uninstall({ purgeData: true })).toThrow(/purge-data/);
+    expect(fs.readFileSync(path.join(swarmHome, "marker.txt"), "utf8")).toBe("keep");
   });
 
   it("runs 5 doctor() checks (no daemon check required)", async () => {
@@ -274,7 +282,7 @@ describe("codex-swarm CLI (v0.4 zero-daemon)", () => {
 
     // 1. Direct offline SQLite list
     const outList = createCaptureStream();
-    expect(await runCli(["list"], { codexHome, swarmHome, repoRoot: worktreeRepoRoot, stdout: outList.stream })).toBe(0);
+    expect(await runCli(["list", "--verbose"], { codexHome, swarmHome, repoRoot: worktreeRepoRoot, stdout: outList.stream })).toBe(0);
     expect(outList.read()).toContain("swarm-offline-1");
     expect(outList.read()).toContain("Offline Demo Swarm");
 

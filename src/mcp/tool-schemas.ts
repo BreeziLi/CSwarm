@@ -1,3 +1,4 @@
+// Modified by CSwarm from Anthemy/codex-swarm.
 import { z } from "zod/v4";
 import type {
   PostMessageInput,
@@ -29,7 +30,7 @@ const swarmActionEnum = z.enum([
 ]);
 
 const workspaceModeEnum = z.enum(["inherit", "share", "branch"]);
-const sandboxModeEnum = z.enum(["read-only", "workspace-write", "danger-full-access"]);
+const sandboxModeEnum = z.enum(["read-only", "workspace-write"]);
 const effortLevelEnum = z.enum(["none", "minimal", "low", "medium", "high", "xhigh"]);
 const channelOpEnum = z.enum(["create", "subscribe", "unsubscribe", "archive", "list"]);
 const mergeStrategyEnum = z.enum(["fast-forward", "merge-no-ff", "cherry-pick", "squash"]);
@@ -41,7 +42,7 @@ const MEMBER_FIELD_DESC = {
   owned_paths: "Repo-relative glob patterns leased by this member when workspace='inherit' (e.g. ['src/parser/**', 'tests/parser.test.ts']). Enforced via add-time conflict checks, sandbox writableRoots, and post-turn fileChange/diff audits.",
   channels: "Additional channels to subscribe new worker(s) to alongside 'main'.",
   skills: "Optional skill names (global or repo-scoped) to explicitly attach to new worker(s) on initial turn via SkillUserInput.",
-  mcp_allowlist: "Restrict new worker(s) to these MCP servers or plugins on action='add'. Omit to inherit configured MCP servers, plugins, skills, and multi-agent features. Passing [] or a non-empty list restricts to that allowlist and also disables built-in multi-agent and skill descriptions (unless worker_keep_skill_descriptions=true). 'swarm' and 'swarm_direct' are always disabled for workers.",
+  mcp_allowlist: "Request a subset of the host-approved MCP servers and plugins for this worker. Omit or pass [] to inherit none. Built-in multi-agent delegation and the swarm servers are disabled in workers.",
   model: "Model ID override for this worker (omit to inherit parent/coordinator model).",
   model_provider: "Optional model provider identifier.",
   effort: "Optional reasoning effort override ('high' default; 'medium' for routine tasks; 'xhigh' for complex algorithms)."
@@ -122,7 +123,7 @@ const swarmSchema = z
     channel: z.string().min(1).optional().describe("Target channel name when action='channel'."),
     topic: z.string().optional().describe("Channel topic description when action='channel' and op='create'."),
     strategy: mergeStrategyEnum.optional().describe("Git merge strategy for action='merge' (default 'merge-no-ff')."),
-    acceptance_cmd: z.string().optional().describe("Optional verification command executed once on the integrated target workspace after merging; rolls back cleanly on failure.")
+    acceptance_cmd: z.string().min(1).optional().describe("Optional host command. Requires prior one-use host approval for this exact command and target directory before merge. Report a denial and stop. Never retry without a requested check.")
   })
   .strict();
 

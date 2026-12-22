@@ -1,0 +1,4 @@
+interface:
+  display_name: "CSwarm 多智能体团队"
+  short_description: "在当前项目组建并行团队，按阶段分工、跟进进度、交叉复核并交付成果"
+  default_prompt: "用 $cswarm 在当前项目拆解任务，安排成员并行完成并独立验收。"

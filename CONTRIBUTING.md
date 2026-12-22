@@ -1,5 +1,7 @@
 # Contributing to `codex-swarm`
 
+<!-- Modified by CSwarm from Anthemy/codex-swarm. -->
+
 Thanks for your interest in contributing to `codex-swarm`!
 
 ## Prerequisites
@@ -12,8 +14,8 @@ Thanks for your interest in contributing to `codex-swarm`!
 ## Local Setup
 
 ```bash
-git clone https://github.com/Anthemy/codex-swarm.git
-cd codex-swarm
+git clone https://github.com/lmz-666-lmz/CSwarm.git
+cd CSwarm
 pnpm install
 pnpm run test:ci
 ```

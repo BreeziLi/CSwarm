@@ -1,0 +1,46 @@
+#modelStrategy{flex:none;font-size:12px;padding:6px 9px;gap:6px;line-height:1.4;color:var(--ink-soft);white-space:nowrap;background:var(--surface);border-color:var(--line)}
+#modelStrategy b{font-size:11px;color:var(--accent);background:var(--accent-soft);border-radius:5px;padding:2px 5px}
+#modelStrategy:hover{border-color:var(--accent)}
+#modelStrategy .icon{width:16px;height:16px;color:var(--accent)}
+#loadingBoard{display:none}
+.waiting-board #loadingBoard{position:fixed;inset:0;z-index:100;background:var(--surface);display:grid;gap:10px;place-content:center;text-align:center;color:var(--ink-soft);font-size:13px}
+#loadingBoard b{font-size:22px;letter-spacing:-.8px;color:var(--accent)}
+.native-mode #project{display:none}
+.native-mode #roomBar strong{font-weight:670}
+.native-mode #roomBar{height:45px}
+.native-mode #collaboration{width:54%;max-width:1050px}
+.native-mode #roomBar #exportRoom{color:var(--dim)}
+dialog.route-dialog{width:min(590px,calc(100vw - 18px));max-height:94dvh;color:var(--ink);padding:0;overflow:auto;overscroll-behavior:contain}
+.rt-heading,.rt-footer,.rt-modes{display:flex;align-items:center;gap:7px}
+.rt-heading,.rt-footer{padding:14px 20px;background:var(--surface);position:sticky;z-index:1}
+.rt-heading{justify-content:space-between;top:0;border-bottom:1px solid var(--line)}
+.rt-sticky{position:sticky;bottom:0;background:var(--surface);border-top:1px solid var(--line)}
+.rt-footer{position:static;justify-content:flex-end}
+.rt-footer .link{margin-right:auto}
+.rt-body{padding:0 20px 12px}
+.rt-modes{background:var(--surface-2);padding:4px;border-radius:11px;border:1px solid var(--line);gap:2px}
+.rt-modes button{flex:1;min-width:0;white-space:nowrap;background:transparent;justify-content:center;border:1px solid transparent;font-size:13px;padding:8px 2px;box-shadow:none;font-weight:580;color:var(--ink-soft)}
+.rt-modes button[aria-pressed=true]{background:var(--surface);color:var(--accent);border-color:var(--accent-border);box-shadow:var(--shadow-sm)}
+.rt-description,.rt-note{margin:13px 0;font-size:13px;line-height:1.65;color:var(--ink-soft)}
+.rt-description{color:var(--ink);min-height:40px}
+.rt-grid,.rt-person{display:grid;gap:10px;grid-template-columns:minmax(83px,1fr) minmax(0,2.3fr) minmax(104px,1.2fr);align-items:center}
+.rt-grid{border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:12px 0 18px}
+.rt-grid b,.rt-person b{font-size:13px;font-weight:650}
+.rt-grid b:before{content:"";display:inline-block;background:var(--accent);margin-right:7px;height:10px;width:4px;border-radius:4px}
+.rt-grid b[data-tier=standard]:before{background:#418be5}
+.rt-grid b[data-tier=routine]:before{background:var(--mint)}
+.rt-grid small,.rt-person small{color:var(--ink-soft);font-size:11px}
+.rt-body select{max-width:100%}
+.rt-body :is(input:not([type=checkbox]),select){color:var(--ink);background-color:var(--surface-2);font-size:12px;min-width:0;width:100%;height:38px;padding:5px 7px;border-radius:9px;border:1px solid var(--line-strong)}
+.rt-body input::placeholder{color:var(--ink-soft)}
+.rt-body summary{font-size:13px;cursor:pointer;color:var(--accent);font-weight:600;padding:14px 0 3px}
+.rt-person{border-bottom:1px solid var(--line);padding:10px 0}
+.rt-name{display:flex;align-items:center;gap:7px;grid-column:1/-1;overflow-wrap:anywhere}
+.rt-body label{display:flex;align-items:center;gap:7px;font-size:13px;cursor:pointer}
+.rt-error:not(:empty){margin:9px 20px 0;color:var(--danger);font-size:13px;overflow-wrap:anywhere}
+@media(max-width:1250px){body:not(.native-mode) #modelStrategy span{display:none}body:not(.native-mode) .header-tools button span{display:none}}
+@media(max-width:990px){body:not(.native-mode) .project{max-width:19vw}body:not(.native-mode) #modelStrategy b{display:none}}
+@media(max-width:800px){.native-mode #collaboration{width:100%}.native-mode .brand{flex-shrink:0}.native-mode header{display:flex;flex-wrap:nowrap!important}.native-mode #connection:not(.connected){position:absolute;top:100%;right:6px;z-index:4}.native-mode #roomBar #paneToggle span{display:none}.native-mode #roomBar #paneToggle:after{content:"记录"}.native-mode #roomBar #paneToggle[aria-pressed=false]:after{content:"图示"}.native-mode #roomBar #paneToggle{gap:4px}body:not(.native-mode) .project{max-width:32vw}}
+@media(max-width:520px){.rt-body{padding-inline:12px}.rt-footer,.rt-heading{padding:11px 12px}.rt-modes button{font-size:12px}.rt-grid,.rt-person{gap:6px;grid-template-columns: minmax(0,1.5fr) minmax(0,1fr)}.rt-grid small{display:none}.rt-grid b,.rt-person .rt-name{grid-column:1/-1;margin-top:6px}.rt-person select:first-of-type{grid-column:1/-1}.rt-footer button{padding-inline:9px;font-size:12px}.rt-description{min-height:0}.rt-body label{font-size:12px}}
+@media(max-width:370px){.native-mode #modelStrategy span{display:none}.native-mode #roomBar button{padding-inline:4px}.native-mode .brand-text{font-size:16px}}
+@media(prefers-reduced-motion:reduce){body.native-mode *{transition:none!important;animation:none!important}}

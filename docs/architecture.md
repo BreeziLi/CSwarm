@@ -1,5 +1,7 @@
 # `codex-swarm` Architecture Reference
 
+<!-- Modified by CSwarm from Anthemy/codex-swarm. -->
+
 This document describes the runtime architecture, module boundaries, persistence model, and safety invariants of `codex-swarm` (`v0.6.0`).
 
 ---
@@ -11,7 +13,7 @@ src/
 ├── cli.ts                          # CLI entrypoint (install, uninstall, doctor, serve, list, board, watch, export, clean)
 ├── mcp-server.ts                   # Single-process stdio MCP server & coordinator/worker dynamic tool router
 ├── installer/
-│   └── codex-installer.ts          # Backup-safe ~/.codex/config.toml & ~/.codex/skills/swarm sync + doctor
+│   └── codex-installer.ts          # Isolated profile and receipt-based ownership checks
 ├── protocol/
 │   ├── binary-resolver.ts          # Cross-platform native codex / codex.exe resolution (bypasses .cmd/.ps1)
 │   ├── transport.ts                # StdioTransport (NDJSON lines) & WebSocketTransport
@@ -61,8 +63,8 @@ src/
 - **Coordinator Template & Forking**: When `fork: "coordinator"` is requested, `WorkerTransport` resolves the coordinator rollout/history (excluding known prior swarm worker threads), bootstraps an ephemeral template thread if needed, and calls `thread/fork(attachToSource: true)` so worker chats remain attached to the swarm rather than cluttering Codex's main chat list.
 - **Worker-to-Worker Forking**: `fork: "<member>"` forks directly from the target worker's thread after waiting for any active turn wind-down barrier.
 - **Capability & Skill Control**:
-  - Default worker config inherits configured MCP servers, plugins, skills, and network access while forcing `mcp_servers.swarm.enabled = false` and `mcp_servers.swarm_direct.enabled = false`.
-  - When `worker_mcp_allowlist`, `CODEX_SWARM_WORKER_MCP_ALLOWLIST`, or member `mcp_allowlist` is set, only allowlisted entries stay enabled and built-in `multi_agent` is disabled.
+  - Worker sandboxes default to offline. Only explicitly named workers in the host network list may go online.
+  - Configured tools require both host approval and a worker request. Native nested delegation is off. The host must separately authorize any merge acceptance command once.
   - Passing `skills: [...]` resolves installed skill metadata via `skills/list` and attaches native `SkillUserInput` items on the initial turn.
 - **Parking & Resumption**: Workers do not call `swarm_wait`. When a worker finishes its turn, it transitions to `waiting` (`RUNNING` phase, zero token burn) and wakes via `turn/start` on the next `@mention`. If a worker was evicted/stopped (`thread/unsubscribe`), the next wakeup calls `thread/resume` and re-injects sandbox, `cwd`, and `developerInstructions`.
 

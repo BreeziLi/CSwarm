@@ -1,14 +1,14 @@
 {
-  "name": "codex-swarm",
+  "name": "@lmz-666-lmz/cswarm",
   "version": "0.6.0",
-  "description": "Lightweight zero-daemon swarm orchestrator for OpenAI Codex: one-command setup, +25% blind-eval quality, -43% uncached tokens & Web UI",
-  "homepage": "https://github.com/Anthemy/codex-swarm#readme",
+  "description": "CSwarm extends Anthemy/codex-swarm with a native Codex skill, visual handoffs, model routing and research teams.",
+  "homepage": "https://github.com/lmz-666-lmz/CSwarm#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Anthemy/codex-swarm.git"
+    "url": "git+https://github.com/lmz-666-lmz/CSwarm.git"
   },
   "bugs": {
-    "url": "https://github.com/Anthemy/codex-swarm/issues"
+    "url": "https://github.com/lmz-666-lmz/CSwarm/issues"
   },
   "keywords": [
     "openai-codex",
@@ -47,7 +47,9 @@
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
+    "esbuild": "0.28.2",
     "typescript": "^5.8.2",
     "vitest": "^3.0.8"
-  }
+  },
+  "private": true
 }

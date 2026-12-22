@@ -1,24 +1,141 @@
-# `codex-swarm`
+# CSwarm
 
 [English](./README.md) | 简体中文
 
-[![CI](https://github.com/Anthemy/codex-swarm/actions/workflows/ci.yml/badge.svg)](https://github.com/Anthemy/codex-swarm/actions/workflows/ci.yml)
+[![CI](https://github.com/lmz-666-lmz/CSwarm/actions/workflows/ci.yml/badge.svg)](https://github.com/lmz-666-lmz/CSwarm/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](./LICENSE)
-[![Version](https://img.shields.io/badge/version-v0.6.0-0F766E.svg)](./CHANGELOG.md)
 [![Node.js](https://img.shields.io/badge/node-%3E%3D22.13.0-339933.svg)](https://nodejs.org/)
 [![Codex](https://img.shields.io/badge/OpenAI%20Codex-%3E%3D0.171.0-111827.svg)](https://github.com/openai/codex)
 
-**面向 OpenAI Codex（`codex` CLI 与 Codex Desktop App）的轻量级、零守护进程多智能体编排器：开箱即用、便携安装、低开销高产出并行交付。**
+CSwarm 在 [Anthemy/codex-swarm](https://github.com/Anthemy/codex-swarm) 基础上增加了 Codex 原生技能、可视化交接、分级模型策略和按阶段组建科研团队的功能。由社区独立维护。
 
-`codex-swarm` 通过 `codex app-server` v2 协议与 stdio MCP，将单个 Codex 会话扩展为协同工作的多智能体团队——**无后台常驻进程**、**无 C++ 原生编译依赖**、**无需修改上游 `codex-rs` 源码**。系统仅包含 1 个运行时依赖（`zod`），直接基于 Node.js 22 内置 `node:sqlite` WAL 驱动，结合路径租约或隔离 Git Worktree、对抗式验收回弹与门禁批量合流，兼顾执行效率与交付质量。
+![CSwarm Studio](./docs/assets/cswarm-handoffs.png)
 
----
+示例数据 · 研究团队发现表格中的计数错误，退回撰写人修订。实线表示交接，虚线表示计划依赖。
+
+## 从源码安装 · Node.js 22.13+ 和 pnpm 11
+
+```sh
+git clone https://github.com/lmz-666-lmz/CSwarm.git
+cd CSwarm
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm run build
+```
+
+将构建出的 `dist/native/cswarm` 目录复制到 `~/.codex/skills/cswarm`。如已安装，请先比较两个目录再决定是否替换。新开 Codex 对话后输入 `$cswarm` 和任务目标。
+
+## 在 Codex 中直接使用 CSwarm
+
+打开要做的项目，在已安装技能的 Codex 对话中输入 `$cswarm` 和目标。
+
+```text
+$cswarm 为校园雨夜短片写 15 秒声画脚本。让 @story 管画面，@sound 管声音，最后核对时长。
+```
+
+同一对话可以继续说「@story 把片尾延长到 5 秒，和 @sound 一起调整节奏」。主控按代号转达给原成员，按依赖复核改动。实际并发数取决于当前 Codex 提供的子代理能力。原线程不可用时，主控说明情况并交接。
+
+开发、视频、作业、科研、设计、写作和通用项目都可以直接描述。科研会根据查新、复现、实验、统计分析、写作和投稿阶段调整分工。可直接指定角色、只读范围和交付物。原生对话沿用日常登录与项目权限，使用现有模型额度，不需要启动网页或单独安装 MCP。
+
+在支持打开侧栏的 Codex 桌面版中，主控会在实际组队后尝试打开 CSwarm Studio 看板，无需单独登录。它从主控在本机更新的摘要中显示分工、回报和关系图。在当前 Codex 对话里继续指挥。主控可以把已核验的单页 HTML 接到「打开作品」按钮，在隔离预览里试玩。预览进度不写入独立作品的存档。
+
+### 模型策略与交接图
+
+在对话里直接说 `$cswarm 用精简模式整理资料，@reviewer 用高能力模型复核结论`。也可以在侧栏点「模型策略」，为关键决策、常规执行、重复工作选择不同的模型与思考强度，或展开「单独指定成员」。默认使用均衡模式。
+
+| 策略 | 关键决策 | 常规执行 | 重复工作 |
+| --- | --- | --- | --- |
+| 均衡 | 高能力模型、高强度 | 中强度 | 同模型低强度 |
+| 精简 | 高能力模型、高强度 | 低强度 | 轻量模型、低强度 |
+| 质量优先 | 高能力模型、极高强度 | 高强度 | 中强度 |
+| 跟随会话 | 不传额外参数 | 不传额外参数 | 不传额外参数 |
+
+原生模式根据本轮可用模型目录选择。缺轻量模型时沿用同模型低强度，显式要求的组合不可用时会提示。当前主控对话和已有线程不会被切换。设置在下一批新成员启动前读取。保存为默认只持久化三档设置到 `~/.cswarm/routing.json`，成员例外留在本队。独立工作台使用自己的登录和设置，按账户可用的模型 ID 配置。调低强度、传递必要摘要可以减少开销，实际 token 与计费取决于模型和任务。
+
+原生侧栏默认显示关系图。实线和数字表示有明确接收者的投递，虚线表示计划依赖。选择节点或连线可查找交接，拖动时间轴可回看。看板由主控同步摘要，图中标注的是派工配置，不代表账单数据。继续在 Codex 对话中指挥成员。
+
+## 可选的 CSwarm 工作台
+
+需要看板、消息投递记录或手动编排时，Windows 上双击 `CSwarm.cmd`，也可以把目标项目文件夹拖到它上面。其他平台在构建后运行以下命令。
+
+```powershell
+node dist/cli.js studio --project "D:/work/my-project"
+```
+
+服务只监听 127.0.0.1 的临时端口。终端里的地址带有本次控制权限，请勿分享。可加 `--no-open` 只打印地址，或加 `--profile <独立目录>` 指定已登录的独立 Codex 配置。关闭服务前先导出需要保留的明文记录，按 Ctrl+C 停止服务。
+
+### CSwarm 对话
+
+在网页直接输入目标或用 `/cswarm` 发起新任务。网页派工使用独立配置，可在网页登录或运行 `CSwarm-Login.cmd`。同一服务最多保留三支在线团队，可切换项目、追问原成员、用 `@all` 通知全队。成员默认只读，收到交付后可单独授权「按此修改项目」。回合上限与请求次数、实际费用有区别。在工作台另开的团队拥有自己的成员、投递和回合记录，和原生对话侧栏中的团队分别管理。
+
+### 手动编排
+
+1. **定目标和团队**。直接改写左侧示例。支持开发、视频、作业、科研、设计、写作和通用项目。可点成员修改任务、交付要求与依赖，或删除和新增角色。组队支持 1 至 10 人，并发上限 1 至 8。选择研究方向时会沿用科研阶段识别。导入旧团队只恢复分工，写入权限和自动返工会重置。
+2. **选择执行入口**。没有独立配置时，可打开 `dist/swarm.html` 或本机工作台，点「复制 $cswarm」或「复制完整指令」，将分工粘贴到目标项目的 Codex 会话。该会话负责执行，进度不会回传网页。右上方「本地体检」用两个并行工具线程核对文件名、类型和大小，再由第三个线程汇总。这项固定功能不读文件正文、不用模型，单次至多检查 12000 个条目，跳过目录内的链接、隐藏项和部分敏感名称。
+3. **在网页直接派工**。首次使用默认配置时双击 `CSwarm-Login.cmd` 登录独立的 `~/.codex-swarm/profile`。本地匹配不需要模型。「主控拆解」会先确认，再调用一位只读 Codex 结合当前目录拟定方案。也可直接使用本地方案。「启动 CSwarm」会单独确认项目及权限，然后按依赖分批创建独立 Codex 线程。模型调用会消耗额度，没有硬性费用上限。
+4. **协作与验收**。同批成员通过 `read_board` 和 `post_message` 共享进度。追加指令在成员下次读板时可见，后续批次自动带上。每项上游结果最多传递 12000 字并标记截断。运行中可增派只读成员、批后暂停、继续或停止。批次默认限时 20 分钟。停止不会撤销已发生的费用或文件变更。点击成员查看成果并手动退回。可选的自动返工每队仅一次，独立评审在首行给出有效的 `[[RETURN:直属上游代号]]` 时只重做该项和下游。
+5. **保留成果**。「任务与成果」可下载各成员的文本。导出文件包含目标、分工、交付及最近 300 条动态，按明文保管。服务运行中刷新可重新连接，服务关闭或新建任务后不能恢复执行现场。Codex 可能保留原生历史。
+
+**项目边界**。只在可信项目下运行。默认只读，允许指定一名非评审成员尝试修改当前项目。成员使用本机 Codex 工具，读取范围可能超出工作目录。项目资料、指令和成果可能发往模型服务，请避开凭据与未获授权的数据。工作台禁用成员联网和外部 MCP 授权，原生工具能力仍受本机环境影响。本机策略可能拒绝命令或写入，成员回报与磁盘落地需要分别验收。不要把交付消息当成测试通过、影片已渲染或科研结论可靠的证明。
+
+## 本地科研组队
+
+### V1.5 任务工作台
+
+构建后打开 `dist/research.html`，点击右上角「任务工作台」。浏览器里的「离线演练」用两张合成表逐步演示作者并行交付、逐项复核、退回和重做。网页不会启动 Codex。真实任务从「准备任务包」导出到本机，再在命令行预览和确认。
+
+**先跑一遍零模型演练**。以下 PowerShell 命令在项目根目录使用。运行目录必须是本机已有父目录下的新目录。示例先停在第 3 批，检查进度后续跑。
+
+```powershell
+$run = Join-Path $env:LOCALAPPDATA "cswarm-demo-01"
+node dist/cli.js research-run demo --dir "$run" --steps 3
+node dist/cli.js research-run status --dir "$run"
+node dist/cli.js research-run resume --dir "$run"
+node dist/cli.js research-run status --dir "$run" --json | Set-Content -Encoding utf8 "$run/report.json"
+```
+
+在「查看报告」选择 `report.json`。第 3 批仅安全拦截率通过，候选方法正常任务完成数被故意多计为 6/8。续跑只处理退回项，修正为 5/8 并复核。两份交付通过后，主控汇总只收录通过的版本，分项历史保留首次误报。合成样例不代表模型实验或性能结论。
+
+**使用本机 Codex**。在组队页选好目标和角色，至少保留一名作者、一名独立复核者。到「准备任务包」填写版本、证据编号及脱敏正文。证据编号为 1–48 个英文字母、数字、下划线或连字符，首字符为字母或数字。支持 1–16 条，每条最多 8000 字符，任务包限 64 KiB。每项最多返工 0–2 次。任务包使用 UTF-8 JSON，字段为 `plan`（组队配置）、`version`、`evidence`（每条含 `id` 和 `text`）和可选的 `maxRevisions`。
+
+使用已登录的独立 Codex 配置，默认 `~/.codex-swarm/profile`，也可用 `--profile` 指定。不要使用日常 `~/.codex` 配置。成员网络和 MCP 授权名单须为空。核对下列示例路径后再预览。
+
+```powershell
+node dist/cli.js research-run start --input "D:/work/task.json" --dir "D:/work/run-01" --steps 1
+```
+
+- 预览不发起模型请求。核对任务包和预览后，在相同命令后追加 `--confirm <本次确认码>` 才执行。带 `--steps 1` 只推进一批，省略则连续推进到结束或暂停。用 `status --dir <目录>` 查询，用 `resume --dir <目录>` 预览续跑并重新确认。确认码用于识别输入和进度变化，不提供身份认证。
+- 每位成员使用新线程，收到目标、研究条件、**所有证据**以及本项相关的交付和复核意见。只提供允许全部成员和模型服务读取的材料，避免密钥、封存样本、未授权正文。使用只读沙箱、空工作目录、内存看板并限制成员工具。Codex 仍可能提供内置能力或保留原生历史。模型服务要联网并消耗额度。不会代你运行云实验或提交论文。
+- 派工前和回传后分开记录检查点。技术故障会暂停并保留已收到的合规结果，异常中断的在途任务可能需要重复调用。任务数估算不含技术重试，无法保证实际费用。运行目录的 SQLite 保存明文输入、版本和历史。摘要用于检查改动，不能加密或证明来源。请把任务包、运行目录和报告保存在本机私有目录。
+- 每位复核者都需对当前交付给出通过意见。未知证据编号、非法分母、缺少回传或同一成员自审均不能通过。达到返工上限的任务保留为未通过。**复核通过只表示交付物经过这套流程**，模型仍可能算错，需要作者核对原始材料。运行遇阻或未通过时执行命令返回 2，输入或存储错误返回 1。
+
+### 离线分工建议
+
+构建后用浏览器直接打开 `dist/research.html`。页面自带规则和界面，不需要启动服务、登录或安装到 Codex。输入研究目标，或先选一个示例。点顶部的阶段可覆盖自动识别，用「补充情况」和「调整角色」添加条件、固定或排除成员。先点「留作对比」再切换条件，可以看到哪些成员加入、退出或留任。展开角色可查看分工理由、交付物和验收要求。
+
+也可以从源码目录使用同一套规则。
+
+```bash
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm run build
+node dist/cli.js research "安全性提高，但合法任务完成率下降" --pin cost --parallel 2
+node dist/cli.js research --catalog
+node dist/cli.js research --input cswarm-research.json --stage analysis --signals missing --json
+```
+
+页面的「保存配置」会把**目标原文**和选择明文写入下载的 JSON 文件。请保存在本地私有目录。用「导入配置」或 `--input` 复用，限 64 KiB 以内的 UTF-8 JSON 对象。命令行参数覆盖文件同名字段，直接传入目标可能进入终端历史。复制分工和 CLI 计划输出均省略目标原文，仍可能透露研究方向。
+
+- 规划器根据中英文短语推断 8 种研究阶段和 12 类情况，可选 25 个角色。手动阶段优先，补充情况与检测结果合并。无法判断时先留空。角色选项 `pin` 与 `exclude` 分别覆盖文本中的同类偏好。每轮 1–8 人，独立复核排在后续轮次。
+- 所有输出均为只读建议。它不查验论文、实验结果或资源状态，不启动成员、模型或云任务。资源选项只是规划假设。短测和正式实验需要选择相应资源，正式实验还须声明短测已通过。缺件等阻塞情况会暂缓安排运行负责人，手动固定也不会跳过。
+- 改动目标或阶段后，页面会重置资源假设。文本规则可能误判复杂否定和跨阶段任务，可改写目标或手动指定阶段。关闭页面即丢弃本页状态。
+
+## 上游 codex-swarm 与独立 MCP 模式
+
+CSwarm 基于 [Anthemy/codex-swarm](https://github.com/Anthemy/codex-swarm) 开发。下文保留上游协议、命令、独立配置的 `$swarm` 技能和原有评测，原始数据不代表 CSwarm 原生对话的表现。日常对话请使用 `$cswarm`。
 
 ## 核心优势
 
 - **轻量零常驻**：单进程 stdio MCP（`dist/mcp-server.js`）随 Codex 会话拉起与回收，仅包含 `1` 个运行时依赖（`zod`）与内置 `node:sqlite` WAL，运行期 Node 子进程峰值 `1`，退出后 `WAL = 0 B`，无后台守护进程、无 C++ 原生编译依赖、不改上游 `codex-rs`。
-- **便携安装与安全卸载**：支持 macOS、Linux 与 Windows，一条 `node dist/cli.js install` + `doctor` 自动备份 `~/.codex/config.toml`、无损写入 `[mcp_servers.swarm]` 并同步 `$swarm` 技能，所有运行时数据与工作树统一收敛在 `~/.codex-swarm/`，随时可通过 `codex-swarm uninstall` 干净移除。
-- **速度与效果实测双优**：相比 Codex 内置 Subagents，双盲评测质量最高提升 **+25.4%**（相比单会话 **+53.4%**，实现 `8/8` 视角全冠），未命中缓存输入降低 **-43.4%**、主控线程花费降低 **-52.3%**、视觉重传带宽降低 **-67.8%**，`4` 名作者并行集成仅 **15–17 分钟**。
+- **独立配置**。本地修改版默认使用 `~/.codex-swarm/profile`。只有主动设置 `--codex-home` 才会操作指定的目录。
 
 ---
 
@@ -43,7 +160,9 @@
 
 ---
 
-## 实测对比（控制变量双盲评测）
+## 上游 MCP 评测
+
+数据由上游 Anthemy 报告。CSwarm 自身的质量与成本尚未独立测量。
 
 两组评测均在统一起始提交、同一份需求规格、统一前沿推理模型（`reasoning_effort: high`）、`codex-cli 0.171.0` 与完全隔离的 `CODEX_HOME` 下执行；功能与压力门禁由无头 Chrome CDP 脚本自动校验，画面与交互质量由两名互不接触消息板的隔离裁判按随机匿名编号独立盲评（`0–10` 分 + 强制无并列排名）。
 
@@ -107,13 +226,13 @@ flowchart LR
 
 - **单进程 Stdio MCP（`dist/mcp-server.js`）**：由 Codex 在会话启动时拉起，并在 `stdin` 结束时自动回收——无后台守护进程、无 IPC 管道或本地密钥文件残留。
 - **挂载式持久化 Worker 线程**：通过 `thread/fork(attachToSource: true)` 创建，不污染 Codex 普通会话列表，同时保留完整历史上下文。Worker 内置 3 个动态工具（`swarm`、`post_message`、`read_board`），轮次结束即自动停泊，收到 `@mention` 时自动唤醒。
-- **能力继承与 `skills` 显式挂载**：Worker 默认继承宿主配置的 MCP 服务、插件、技能和网络能力（内部始终禁用 `swarm` / `swarm_direct` 以防递归套娃）。可通过 `worker_mcp_allowlist`、`CODEX_SWARM_WORKER_MCP_ALLOWLIST` 或成员级 `mcp_allowlist` 收敛可用范围，也可以通过 `skills: ["..."]` 在首轮挂载原生 `SkillUserInput`。
+- **成员权限**。沙箱网络、网页搜索、Codex 原生多代理和外部工具默认关闭。成员仍可用 `swarm` 的 `add` 请求助手。MCP 与插件需要宿主许可和成员请求同时成立。可显式分配 `skills`。
 - **关系型 SQLite WAL 存储（`state-v3.sqlite`）**：直接基于 Node.js 22 内置 `node:sqlite`（`DatabaseSync` + WAL 模式）持久化消息、成员、频道与巡检告警，并建立接收者索引以支撑长会话快速查询。
 - **自适应工作区隔离**：
-  - `workspace: "inherit"` + `owned_paths`：添加成员时检测 glob 租约重叠（`OWNED_PATHS_CONFLICT`），收窄沙箱 `writableRoots`，并在每轮结束后审计 `fileChange` 与工作区 diff。
+  - `workspace: "inherit"` + `owned_paths`：添加成员时检测 glob 租约重叠（`OWNED_PATHS_CONFLICT`），可推导目录时收窄沙箱 `writableRoots`，并在每轮结束后审计 `fileChange` 与工作区 diff。
   - `workspace: "share"`：在 `~/.codex-swarm/worktrees/` 下创建独立 Git worktree，并自动为已被 Git 忽略的 `node_modules`、`.venv`、`venv` 创建目录联接（Windows Junction / POSIX Symlink）。
   - `workspace: "branch"`：使用 `git clone --no-hardlinks` 创建完全独立的 Git 仓库副本。
-- **批量原语与对抗式验收**：支持批量 `add{members}`、批量门禁 `merge{names, acceptance_cmd}`（冲突或验收失败时自动原子回滚至 `preBatchHead`）以及批量 `kill{names | all_workers}`。名为 `verifier`、`reviewer`、`auditor`、`scout`、`inspector`、`attacker` 的成员默认以 `sandbox: "read-only"` 启动，并自动注入对抗式验证协议。
+- **批量原语与对抗式验收**：支持批量 `add{members}`、批量门禁 `merge{names, acceptance_cmd}`（冲突或验收失败时尝试恢复到 `preBatchHead`，无法撤销脚本的外部操作）以及批量 `kill{names | all_workers}`。名为 `verifier`、`reviewer`、`auditor`、`scout`、`inspector`、`attacker` 的成员默认以 `sandbox: "read-only"` 启动，并自动注入对抗式验证协议。
 - **零 Token 确定性巡检与原位热切模**：`DeterministicMonitor` 自动监测上下文压缩退化（`compaction_count > 2`）、`[quota]` 限流、未处理消息、未回复 `@mention` 以及等待环（`[stall]`），并支持通过 `thread/settings/update` 原位热切换模型（已停止线程自动回退 `thread/resume`）。
 
 更多模块边界、表结构与状态流转细节请参阅 [docs/architecture.md](./docs/architecture.md)。
@@ -134,9 +253,7 @@ flowchart LR
 ### macOS / Linux（`bash` / `zsh`）
 
 ```bash
-git clone https://github.com/Anthemy/codex-swarm.git
-cd codex-swarm
-pnpm install
+pnpm install --frozen-lockfile --ignore-scripts
 pnpm run build
 node dist/cli.js install
 node dist/cli.js doctor
@@ -145,9 +262,7 @@ node dist/cli.js doctor
 ### Windows（`PowerShell`）
 
 ```powershell
-git clone https://github.com/Anthemy/codex-swarm.git
-cd codex-swarm
-pnpm install
+pnpm install --frozen-lockfile --ignore-scripts
 pnpm run build
 node dist/cli.js install
 node dist/cli.js doctor
@@ -163,17 +278,36 @@ codex-swarm doctor
 
 ### `codex-swarm install` 的操作说明
 
-1. 自动备份现有的 `~/.codex/config.toml` 至 `~/.codex/config.toml.bak-codex-swarm-YYYYMMDD-HHmmss`。
-2. 仅精确插入或更新 `[mcp_servers.swarm]`（指向 `dist/mcp-server.js`），完整保留原有注释、字段顺序、带中文或空格的 Windows 单引号路径以及其他 `[mcp_servers.*]` 配置。
-3. 将 `skills/swarm/SKILL.md` 与 `skills/swarm/agents/openai.yaml` 同步至 `~/.codex/skills/swarm/`。
+从当前修改版源码目录运行上述命令。安装程序默认在 `~/.codex-swarm/profile` 中登记 MCP 和技能，备份将要修改的已有配置。它使用收据识别自己安装的内容，遇到同名配置、技能或修改过的托管文件时停止。卸载只移除能核对归属的部分，保留用户文件。旧的 `--purge-data` 已停用。若显式指定 `--codex-home <目录>`，安装、诊断、卸载和清理需使用同一路径。
 
-需要卸载时可执行 `codex-swarm uninstall`（附加 `--purge-data` 可同时清理 `~/.codex-swarm` 数据目录）。
+以下命令只影响新启动的 Codex，已经打开的桌面会话仍使用原配置。在单独的终端窗口运行对应示例。如果使用其他状态目录，请采用安装命令打印的实际路径。新配置可能需要单独登录，避免把登录文件复制进项目。
+
+```powershell
+$env:CODEX_HOME = "$HOME/.codex-swarm/profile"
+# 需要私密看板时，在启动前取消下一行注释
+# $env:CODEX_SWARM_PRIVATE_BOARD = "1"
+codex
+```
+
+```bash
+# 需要私密看板时，在启动前取消下一行注释
+# export CODEX_SWARM_PRIVATE_BOARD=1
+CODEX_HOME="$HOME/.codex-swarm/profile" codex
+```
+
+### 运行和数据边界
+
+- 默认拒绝子代理外部工具和沙箱联网。宿主在启动前指定允许名单，仅给需要检索的成员开网，例如 `$env:CODEX_SWARM_WORKER_NETWORK_ALLOWLIST = "literature"`。权限绑定成员名，重用同名成员前先核对。外部工具自身可能联网。模型服务仍会处理发送给它的内容。
+- 合并时传入 `acceptance_cmd` 需要本次服务进程的独立授权。宿主可以为一次受控启动使用 `node dist/cli.js serve --approve-acceptance-cwd "实际绝对目录" --approve-acceptance-command "pnpm run typecheck"`。该命令仅对接入这个标准输入输出进程的客户端有效，不能给已启动的服务补授权。只接受匹配的真实目录和精确命令，首次匹配尝试即消耗许可。未授权时合并前停止。未要求运行验收命令时仍可普通合并。先审阅脚本和待合入的代码，获批命令以宿主权限运行。避免把批准参数写进常驻配置。
+- 默认 SQLite 会保留正文、计划和路径，运行时包含本地看板访问凭据。完整看板地址和导出内容请保密。私密看板只通过当前会话给出的 `board_url` 访问，退出后无法恢复。`list`、`board`、`watch`、`export` 和 `clean` 都读取磁盘，运行中也找不到私密蜂群。Codex 自身的对话记录和工作目录仍可能保留，退出前应按需处理。
+- `export` 仍以明文保存消息正文。导出收据中的摘要只用于识别文件改动，不能加密或证明来源。`privacy-clear` 先列出将清理的日志或指定导出文件，加 `--confirm` 才删除。它保留无法识别归属的旧日志、无收据或已改动的导出，以及数据库、工作区和配置。
+- `clean` 会删除指定蜂群的会话、工作区和数据库记录，请先保存成果。仍存在隔离工作区时默认停止，`--force` 可能丢失未合并工作。
 
 ---
 
-## 在 Codex 中使用 `$swarm`
+## 在上游独立 MCP 配置中使用 `$swarm`
 
-当任务可拆分为多个模块并行开发、需要隔离工作树或需要独立对抗审查时，在 Codex CLI 或 Codex Desktop 会话中显式调用 `$swarm`：
+当任务可拆分为多个模块并行开发、需要隔离工作树或需要独立对抗审查时，在加载了上述独立配置的 Codex 会话中显式调用 `$swarm`：
 
 ```text
 $swarm 先落地共享类型与契约文件，再按 inherit + owned_paths 一次性批量启动 core、api 和 ui 成员（如存在重叠改动则使用 share worktree）；集成完成后启动只读 verifier 进行对抗式评审并汇总验证结果。
@@ -205,32 +339,34 @@ $swarm 先落地共享类型与契约文件，再按 inherit + owned_paths 一�
 
 ```text
 codex-swarm install                      注册 [mcp_servers.swarm] 并同步 $swarm 技能
-codex-swarm uninstall [--purge-data]     移除 [mcp_servers.swarm] 与 $swarm 技能
+codex-swarm uninstall                   仅移除托管的设置和技能文件
 codex-swarm doctor                       检查 Node、node:sqlite、codex 二进制、config.toml 与技能文件
-codex-swarm serve                        直接运行 stdio MCP 服务端
-codex-swarm list [--all] [--json]        从本地 SQLite WAL 列出蜂群（支持离线）
+codex-swarm serve [--private-board]     运行本地 stdio MCP，可选内存看板
+codex-swarm list [--all] [--json] [--verbose]   默认摘要，普通列表可选标题和路径
 codex-swarm board [swarmId] [--no-open]  打开实时 Web 看板或启动离线只读 Web 看板
 codex-swarm watch [swarmId]              在终端实时监听 SSE 或直接追踪 SQLite WAL
 codex-swarm export <swarmId>             从 SQLite 导出 board.jsonl 与 members.json
 codex-swarm clean <swarmId> [--force]    清理挂载的 Worker 会话、工作区与 SQLite 记录
+codex-swarm privacy-clear logs [--confirm]
+codex-swarm privacy-clear exports <swarmId> [--confirm]
 ```
 
 | 环境变量 | 说明 |
 | :--- | :--- |
 | `CODEX_SWARM_HOME` | 覆盖运行时状态目录（默认为 `~/.codex-swarm`）。 |
 | `CODEX_SWARM_CODEX_BIN` | 显式指定原生 `codex` / `codex.exe` 可执行文件路径。 |
-| `CODEX_APP_SERVER_URL` | 可选 `ws://` 地址，用于复用外部 `codex app-server --listen ws://...` 服务。 |
-| `CODEX_HOME` | 覆盖 Codex 配置目录（默认为 `~/.codex`）。 |
-| `CODEX_SWARM_WORKER_MCP_ALLOWLIST` | 以逗号分隔的 Worker MCP 服务/插件白名单（设为空字符串可禁用继承的可选服务）。 |
+| `CODEX_HOME` | 在新终端中指向所选独立配置，安装程序忽略继承的该变量。 |
+| `CODEX_SWARM_WORKER_MCP_ALLOWLIST` | 宿主允许的逗号分隔的 MCP 服务和插件名称。成员还需通过 `mcp_allowlist` 明确请求。 |
+| `CODEX_SWARM_WORKER_NETWORK_ALLOWLIST` | 允许沙箱访问网络的成员名，逗号分隔，精确匹配，禁止通配。 |
+| `CODEX_SWARM_PRIVATE_BOARD` | 设为 `1` 仅在内存保存看板，不写蜂群错误日志。 |
 
 ---
 
 ## 安全与隐私边界
 
-- **仅限本机回环访问**：Web 看板严格监听 `127.0.0.1`，所有接口校验每会话随机 Bearer Token（`?token=...` / `X-Swarm-Ui-Token`），写操作校验 `Origin`/`Host`，并强制开启严格 CSP（`script-src 'self'`）。
+- **仅限本机回环访问**：Web 看板严格监听 `127.0.0.1`，看板和数据接口校验每会话随机 Bearer Token（`?token=...` / `X-Swarm-Ui-Token`），浏览器写操作校验 `Origin`/`Host`，并强制开启严格 CSP（`script-src 'self'`）。
 - **静态产物白名单读取**：`/api/swarms/:swarmId/frame` 先通过 `fs.realpathSync.native` 规范化路径，仅允许读取所属仓库、托管工作区或蜂群目录内的常见图片扩展名。
-- **路径租约与未提交保护**：`owned_paths` 收窄沙箱写根目录并审计轮后变更；未传 `force: true` 时，`kill` 会将未提交/未合入的 worktree 变更归档至 `refs/swarm-archive/...` 并拦截删除（`DIRTY_WORKTREE_GUARD`）。
-- **零遥测**：所有数据均保留在本地磁盘，不发送任何外联统计。安全漏洞反馈流程见 [SECURITY.md](./SECURITY.md)。
+- **路径租约与未提交保护**：`owned_paths` 尽量按目录收窄写入范围，根目录文件或宽泛通配符可能允许整个工作区写入。轮后审计具体改动。未传 `force: true` 时，`kill` 会将未提交/未合入的 worktree 变更归档至 `refs/swarm-archive/...` 并拦截删除（`DIRTY_WORKTREE_GUARD`）。
 
 ---
 

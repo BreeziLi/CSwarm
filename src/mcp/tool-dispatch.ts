@@ -1,8 +1,9 @@
+// Modified by CSwarm from Anthemy/codex-swarm.
 import fs from "node:fs";
 import path from "node:path";
 import { ZodError } from "zod/v4";
 import type { CallerContext, ISwarmOrchestrator, ProgressReporter } from "../shared/contracts.js";
-import { SwarmError, isSwarmError } from "../shared/errors.js";
+import { ALL_SWARM_ERROR_CODES, SwarmError, isSwarmError } from "../shared/errors.js";
 import { parsePostMessageInput, parseReadBoardInput, parseSwarmToolInput, parseSwarmWaitInput } from "./tool-schemas.js";
 
 const LOGGED_SWARM_ERROR_CODES = new Set([
@@ -22,11 +23,27 @@ export function appendSwarmErrorLog(
 ): void {
   if (!errorLogPath) return;
   try {
-    fs.mkdirSync(path.dirname(errorLogPath), { recursive: true });
+    // Store fixed diagnostic codes only. RPC text and paths often contain private project data.
+    const details = entry.details as { reason?: unknown; failures?: unknown } | undefined;
+    const codes: readonly unknown[] = ALL_SWARM_ERROR_CODES;
+    const record = {
+      source: "codex-swarm",
+      ts: new Date().toISOString(),
+      tool: ["swarm", "swarm_wait", "post_message", "read_board"].find(t => t === entry.tool),
+      action: ["status", "models", "add", "model", "kill", "title", "channel", "merge"].find(a => a === entry.action),
+      error_code: codes.includes(entry.error_code) ? entry.error_code : "APP_SERVER_RPC_ERROR",
+      details: {
+        reason: details?.reason === "FORK_INJECT_FAILED" ? details.reason : undefined,
+        failures: Array.isArray(details?.failures)
+          ? details.failures.map(f => ({ error_code: codes.includes(f?.error_code) ? f.error_code : "UNKNOWN" }))
+          : undefined
+      }
+    };
+    fs.mkdirSync(path.dirname(errorLogPath), { recursive: true, mode: 0o700 });
     fs.appendFileSync(
       errorLogPath,
-      JSON.stringify({ ts: new Date().toISOString(), ...entry }) + "\n",
-      "utf8"
+      JSON.stringify(record) + "\n",
+      { encoding: "utf8", mode: 0o600 }
     );
   } catch {
     // Best-effort error logging must never disrupt tool execution.

@@ -1,3 +1,4 @@
+// Modified by CSwarm from Anthemy/codex-swarm.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -240,15 +241,15 @@ describe("v0.5.2 transport, sandbox, roster, workspace-ops & protocol fixes", ()
 
     expect(byThread.get(docsMember.thread_id)).toMatchObject({
       writableRoots: [canonicalizePath(repoDir)],
-      networkAccess: true
+      networkAccess: false
     });
     expect(byThread.get(globberMember.thread_id)).toMatchObject({
       writableRoots: [canonicalizePath(repoDir)],
-      networkAccess: true
+      networkAccess: false
     });
     expect(byThread.get(scopedMember.thread_id)).toMatchObject({
       writableRoots: [path.resolve(canonicalizePath(repoDir), "src", "sub")],
-      networkAccess: true
+      networkAccess: false
     });
 
     await manager.handleSwarmTool(coordCaller, { action: "kill", name: "globber", force: true });
@@ -592,7 +593,13 @@ describe("v0.5.2 transport, sandbox, roster, workspace-ops & protocol fixes", ()
     execFileSync("git", ["add", "-A"], { cwd: gitRepo, stdio: "ignore" });
     execFileSync("git", ["commit", "-m", "init"], { cwd: gitRepo, stdio: "ignore" });
 
-    const wm = new WorkspaceManager({ store, swarmHome: tmpDir, acceptanceTimeoutMs: 250 });
+    const sleepCmd = process.platform === "win32" ? "Start-Sleep -Seconds 15" : "sleep 15";
+    const wm = new WorkspaceManager({
+      store,
+      swarmHome: tmpDir,
+      acceptanceTimeoutMs: 250,
+      acceptanceApproval: { cwd: gitRepo, command: sleepCmd }
+    });
     const prep = await wm.prepareWorkspace({
       swarmId: "s-timeout",
       baseCwd: gitRepo,
@@ -606,7 +613,6 @@ describe("v0.5.2 transport, sandbox, roster, workspace-ops & protocol fixes", ()
     execFileSync("git", ["add", "-A"], { cwd: prep.workspacePath, stdio: "ignore" });
     execFileSync("git", ["commit", "-m", "worker edit"], { cwd: prep.workspacePath, stdio: "ignore" });
 
-    const sleepCmd = process.platform === "win32" ? "Start-Sleep -Seconds 15" : "sleep 15";
     await expect(
       wm.mergeWorkspace({
         swarmId: "s-timeout",

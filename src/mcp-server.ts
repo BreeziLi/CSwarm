@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Modified by CSwarm from Anthemy/codex-swarm.
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
@@ -6,6 +7,7 @@ import type { AddressInfo, Socket } from "node:net";
 import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import type { AcceptanceApproval } from "./engine/approval-acceptance.js";
 import { AuthTokenService } from "./engine/auth-tokens.js";
 import { DeterministicMonitor } from "./engine/deterministic-monitor.js";
 import { LifecycleManager } from "./engine/lifecycle-manager.js";
@@ -15,12 +17,13 @@ import { WorkspaceManager } from "./engine/workspace-manager.js";
 import { executeToolCall } from "./mcp/tool-dispatch.js";
 import { MCP_TOOL_DEFINITIONS } from "./mcp/tool-schemas.js";
 import { AppServerClient } from "./protocol/app-server-client.js";
+import type { DynamicToolCallParams, DynamicToolCallResponse } from "./protocol/types.js";
 import {
   CODEX_SWARM_VERSION,
   getSwarmPaths,
   resolveSwarmHome
 } from "./shared/constants.js";
-import type { IAppServerClient } from "./shared/contracts.js";
+import type { IAppServerClient, MemberRecord } from "./shared/contracts.js";
 import { canonicalizePath } from "./shared/paths.js";
 import { SwarmStore } from "./store/swarm-store.js";
 import { SwarmWebServer } from "./ui/web-server.js";
@@ -43,6 +46,10 @@ export interface SwarmMcpServerOptions {
   monitorScanIntervalMs?: number;
   enableWebUi?: boolean;
   webPort?: number;
+  privateBoard?: boolean;
+  acceptanceApproval?: AcceptanceApproval;
+  /** In-process hosts may replace board routing for their own isolated workers. */
+  workerToolHandler?: (member: Readonly<MemberRecord>, call: DynamicToolCallParams) => Promise<DynamicToolCallResponse>;
 }
 
 export interface RunningSwarmMcpServer {
@@ -104,14 +111,15 @@ export async function startSwarmMcpServer(
   const bridgeSessionId = options.bridgeSessionId ?? randomUUID();
   const codexThreadId = (options.codexThreadId ?? env.CODEX_THREAD_ID)?.trim() || null;
   const enableWebUi = options.enableWebUi ?? true;
+  const privateBoard = options.privateBoard || env.CODEX_SWARM_PRIVATE_BOARD === "1";
 
   for (const dir of [paths.homeDir, paths.swarmsDir, paths.worktreesDir, paths.clonesDir, paths.logsDir]) {
-    fs.mkdirSync(dir, { recursive: true });
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   }
 
   const auth = new AuthTokenService();
-  const errorLogPath = path.join(paths.logsDir, "errors.log");
-  const store = new SwarmStore(paths.sqlitePath);
+  const errorLogPath = privateBoard ? undefined : path.join(paths.logsDir, "errors.log");
+  const store = new SwarmStore(privateBoard ? ":memory:" : paths.sqlitePath);
   const rawAppServer =
     options.appServerClient ??
     new AppServerClient({
@@ -130,7 +138,7 @@ export async function startSwarmMcpServer(
   const activeSessionSwarms = new Set<string>();
 
   const router = new MentionRouter(store);
-  const workspaces = new WorkspaceManager({ store, swarmHome });
+  const workspaces = new WorkspaceManager({ store, swarmHome, acceptanceApproval: options.acceptanceApproval });
   const lifecycle = new LifecycleManager({
     store,
     appServer,
@@ -167,6 +175,7 @@ export async function startSwarmMcpServer(
     if (!member || member.role !== "worker" || member.phase !== "RUNNING" || call.namespace) {
       return { success: false, contentItems: [{ type: "inputText", text: "Invalid dynamic tool caller." }] };
     }
+    if (options.workerToolHandler) return options.workerToolHandler(member, call);
     const result = await executeToolCall(lifecycle, workerCaller(member), call.tool, call.arguments, undefined, undefined, { errorLogPath });
     return {
       success: !result.isError,

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Modified by CSwarm from Anthemy/codex-swarm.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
@@ -7,9 +8,12 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { PassThrough } from "node:stream";
 import { AuthTokenService } from "./engine/auth-tokens.js";
+import { checkCleanupWorkspaces } from "./engine/roster-manager.js";
 import { WorkspaceManager } from "./engine/workspace-manager.js";
 import { CodexInstaller } from "./installer/codex-installer.js";
 import { startSwarmMcpServer } from "./mcp-server.js";
+import { clearPrivateFiles, writeBoardExport } from "./privacy.js";
+import { runResearchCommand } from "./research/command.js";
 import { CODEX_SWARM_VERSION, getSwarmPaths, resolveSwarmHome } from "./shared/constants.js";
 import type { SwarmRecord, TuiWatchOptions } from "./shared/contracts.js";
 import { SwarmStore, toBoardMessageView } from "./store/swarm-store.js";
@@ -59,7 +63,7 @@ function parseCliArgs(argv: string[]): ParsedCliArgs {
       } else {
         const key = arg.slice(2);
         const next = argv[i + 1];
-        if ((key === "codex-home" || key === "swarm-home" || key === "swarm") && next && !next.startsWith("--")) {
+        if (["codex-home", "swarm-home", "swarm", "approve-acceptance-cwd", "approve-acceptance-command"].includes(key) && next && !next.startsWith("--")) {
           options[key] = next;
           i += 1;
         } else {
@@ -88,15 +92,21 @@ function printUsage(stdout: NodeJS.WritableStream): void {
       "Usage: codex-swarm <command> [options]",
       "",
       "Commands:",
-      "  install                 Register single-process [mcp_servers.swarm] & sync $swarm skill",
-      "  uninstall [--purge-data] Remove [mcp_servers.swarm] and $swarm skill",
+      "  studio [--project DIR]  Open the local multi-project Swarm studio. See studio --help",
+      "  research <goal>         Plan a research team offline. See research --help",
+      "  research-run <action>   Run, review or resume a research task. See research-run --help",
+      "  install                 Install into <swarm-home>/profile unless --codex-home <dir> is explicit",
+      "  uninstall               Remove only managed configuration and skill files",
       "  doctor                  Verify Node >=22.13, node:sqlite, codex binary, config, and skill",
-      "  serve                   Run the single-process stdio MCP server directly",
-      "  list [--all] [--json]   List swarms directly from local SQLite WAL (offline-capable)",
+      "  serve [--private-board] Run stdio MCP with optional in-memory board",
+      "    --approve-acceptance-cwd <absolute-dir> --approve-acceptance-command <exact-command>",
+      "                          Optional one-use host authorization for this process only",
+      "  list [--all] [--json]   List summaries. Add --verbose for titles and paths in text mode",
       "  board [swarmId]         Open live Web board or serve offline read-only board from SQLite",
       "  watch [swarmId]         Stream live SSE board or fall back to direct SQLite WAL tailing",
-      "  export <swarmId>        Export board.jsonl and members.json from SQLite",
-      "  clean <swarmId> [--force] Remove swarm chats, workspaces, and SQLite records"
+      "  export <swarmId>        Export private message bodies and a minimal member list",
+      "  clean <swarmId> [--force] Remove swarm chats, workspaces, and SQLite records",
+      "  privacy-clear logs | exports <swarmId>   Preview exact files; add --confirm to delete"
     ].join("\n")
   );
 }
@@ -120,10 +130,11 @@ function openReadStore(swarmHome: string): SwarmStore | null {
 async function isLiveBoardReachable(boardUrl: string, fetchImpl: typeof fetch): Promise<boolean> {
   try {
     const parsed = new URL(boardUrl);
+    if (parsed.protocol !== "http:" || parsed.hostname !== "127.0.0.1" || !parsed.port) return false;
     const origin = `${parsed.protocol}//${parsed.host}`;
     const token = parsed.searchParams.get("token") ?? "";
     const res = await fetchImpl(`${origin}/api/swarms?token=${encodeURIComponent(token)}`, {
-      signal: AbortSignal.timeout(800)
+      signal: AbortSignal.timeout(800), redirect: "error"
     });
     return res.ok;
   } catch {
@@ -134,6 +145,21 @@ async function isLiveBoardReachable(boardUrl: string, fetchImpl: typeof fetch): 
 export async function runCli(argv: string[], deps: CliDeps = {}): Promise<number> {
   const stdout = deps.stdout ?? process.stdout;
   const stderr = deps.stderr ?? process.stderr;
+  if (argv[0] === "studio") {
+    const { runStudio } = await import("./studio/command.js");
+    return runStudio(argv.slice(1), {
+      stdout, stderr, open: deps.openBrowser ?? defaultOpenBrowser, signal: deps.signal,
+      profile: path.join(deps.swarmHome ?? resolveSwarmHome(deps.env ?? process.env), "profile")
+    });
+  }
+  if (argv[0] === "research") return runResearchCommand(argv.slice(1), stdout, stderr);
+  if (argv[0] === "research-run") {
+    const { runWorkflowCommand } = await import("./research/run/command.js");
+    return runWorkflowCommand(argv.slice(1), stdout, stderr, {
+      profile: path.join(deps.swarmHome ?? resolveSwarmHome(deps.env ?? process.env), "profile"),
+      signal: deps.signal
+    });
+  }
   const env = deps.env ?? process.env;
   const repoRoot = path.resolve(deps.repoRoot ?? DEFAULT_REPO_ROOT);
   const parsed = parseCliArgs(argv);
@@ -161,20 +187,23 @@ export async function runCli(argv: string[], deps: CliDeps = {}): Promise<number
   });
 
   try {
+    for (const key of ["codex-home", "swarm-home"]) {
+      if (parsed.flags.has(key) || parsed.options[key]?.trim() === "") throw new Error(`Missing --${key} directory.`);
+    }
     switch (cmd) {
       case "install": {
         const result = installer.install();
         writeLine(stdout, `Installed codex-swarm (single-process MCP) into ${result.configPath}`);
         if (result.backupPath) writeLine(stdout, `Backup saved to ${result.backupPath}`);
         writeLine(stdout, `Synced $swarm skill to ${result.skillPath}`);
+        writeLine(stdout, `Start a separate Codex session with CODEX_HOME set to ${path.dirname(result.configPath)}.`);
         return 0;
       }
 
       case "uninstall": {
         const result = installer.uninstall({ purgeData: parsed.flags.has("purge-data") });
         writeLine(stdout, `Removed [mcp_servers.swarm] from ${result.configPath}`);
-        if (result.removedSkill) writeLine(stdout, "Removed $swarm skill directory.");
-        if (result.purgedData) writeLine(stdout, `Purged swarm data directory ${swarmHome}`);
+        if (result.removedSkill) writeLine(stdout, "Removed managed $swarm skill files.");
         return 0;
       }
 
@@ -187,7 +216,19 @@ export async function runCli(argv: string[], deps: CliDeps = {}): Promise<number
       }
 
       case "serve": {
-        const handle = await startSwarmMcpServer({ swarmHome, repoRoot, env });
+        const cwd = parsed.options["approve-acceptance-cwd"];
+        const command = parsed.options["approve-acceptance-command"];
+        const hasApproval = cwd !== undefined || command !== undefined ||
+          parsed.flags.has("approve-acceptance-cwd") || parsed.flags.has("approve-acceptance-command");
+        if (hasApproval && (!cwd || !path.isAbsolute(cwd) || !fs.statSync(cwd, { throwIfNoEntry: false })?.isDirectory() ||
+            !command?.trim() || parsed.flags.has("approve-acceptance-cwd") || parsed.flags.has("approve-acceptance-command"))) {
+          throw new Error("One-use approval requires --approve-acceptance-cwd <absolute-dir> and --approve-acceptance-command <exact-command>.");
+        }
+        const handle = await startSwarmMcpServer({
+          swarmHome, repoRoot, env: { ...env, CODEX_HOME: installer.codexHome, CODEX_APP_SERVER_URL: "" },
+          privateBoard: parsed.flags.has("private-board") || env.CODEX_SWARM_PRIVATE_BOARD === "1",
+          acceptanceApproval: cwd && command ? { cwd, command } : undefined
+        });
         await new Promise<void>((resolve) => {
           const done = (): void => { void handle.close().finally(resolve); };
           process.once("SIGINT", done);
@@ -204,7 +245,9 @@ export async function runCli(argv: string[], deps: CliDeps = {}): Promise<number
         const swarms: SwarmRecord[] = store ? (() => { try { return store.listSwarms(includeAll); } finally { store.close(); } })() : [];
 
         if (asJson) {
-          writeLine(stdout, JSON.stringify({ swarms }, null, 2));
+          const summaries = swarms.map(({ swarmId, status, headSeq, createdAtMs, updatedAtMs }) =>
+            ({ swarmId, status, headSeq, createdAtMs, updatedAtMs }));
+          writeLine(stdout, JSON.stringify({ swarms: summaries }, null, 2));
           return 0;
         }
         if (swarms.length === 0) {
@@ -212,8 +255,23 @@ export async function runCli(argv: string[], deps: CliDeps = {}): Promise<number
           return 0;
         }
         for (const s of swarms) {
-          writeLine(stdout, `${s.swarmId}  [${s.status}]  #${s.headSeq}  "${s.title}"  (${s.cwd})`);
+          const detail = parsed.flags.has("verbose") ? `  "${s.title}"  (${s.cwd})` : "";
+          writeLine(stdout, `${s.swarmId}  [${s.status}]  #${s.headSeq}${detail}`);
         }
+        return 0;
+      }
+
+      case "privacy-clear": {
+        if ([...parsed.flags].some(key => key !== "confirm") ||
+            Object.keys(parsed.options).some(key => !["swarm-home", "codex-home"].includes(key))) {
+          throw new Error("Unknown privacy-clear option. Only --confirm authorizes deletion.");
+        }
+        const confirmed = parsed.flags.has("confirm");
+        const files = clearPrivateFiles(swarmHome, parsed.positionals, confirmed);
+        for (const file of files) {
+          writeLine(stdout, `${confirmed ? "Deleted" : "Would delete"} ${file}`);
+        }
+        if (!files.length) writeLine(stdout, "No matching files.");
         return 0;
       }
 
@@ -235,13 +293,10 @@ export async function runCli(argv: string[], deps: CliDeps = {}): Promise<number
             writeLine(stderr, `Swarm "${swarmId}" not found.`);
             return 1;
           }
-          const outDir = path.join(paths.swarmsDir, swarmId);
-          fs.mkdirSync(outDir, { recursive: true });
           const messages = store.listBoardMessages(swarmId);
-          const boardLines = messages.map((m) => JSON.stringify(toBoardMessageView(m, true))).join("\n");
-          fs.writeFileSync(path.join(outDir, "board.jsonl"), boardLines ? `${boardLines}\n` : "", "utf8");
+          const board = messages.map(m => JSON.stringify(toBoardMessageView(m, true))).join("\n");
           const members = store.listMembers(swarmId, { includeKilled: true });
-          fs.writeFileSync(path.join(outDir, "members.json"), JSON.stringify(members, null, 2) + "\n", "utf8");
+          const outDir = writeBoardExport(swarmHome, swarmId, board ? `${board}\n` : "", members);
           writeLine(stdout, outDir);
           return 0;
         } finally {
@@ -424,6 +479,7 @@ export async function runCli(argv: string[], deps: CliDeps = {}): Promise<number
           swarm = inspectStore.getSwarm(swarmId);
           if (swarm) {
             const allMembers = inspectStore.listMembers(swarmId, { includeKilled: true });
+            if (!parsed.flags.has("force")) checkCleanupWorkspaces(allMembers);
             activeWorkingCount = allMembers.filter(
               (m) => m.phase !== "KILLED" && m.role === "worker" && m.runState === "working"
             ).length;
@@ -467,7 +523,7 @@ export async function runCli(argv: string[], deps: CliDeps = {}): Promise<number
           const server = await startSwarmMcpServer({
             stdin: new PassThrough(),
             stdout: new PassThrough(),
-            env: codexHome ? { ...env, CODEX_HOME: codexHome } : env,
+            env: { ...env, CODEX_HOME: installer.codexHome, CODEX_APP_SERVER_URL: "", CODEX_SWARM_PRIVATE_BOARD: "0" },
             cwd: swarm.cwd,
             repoRoot,
             swarmHome,

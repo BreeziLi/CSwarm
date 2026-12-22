@@ -1,3 +1,4 @@
+// Modified by CSwarm from Anthemy/codex-swarm.
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
@@ -288,16 +289,26 @@ export function toWebMessageView(record: BoardMessageRecord): BoardMessageView {
 export class SwarmStore {
   private readonly db: DatabaseSync;
   private readonly readOnly: boolean;
+  public readonly inMemory: boolean;
 
   public constructor(sqlitePath: string, options?: { readOnly?: boolean }) {
     this.readOnly = options?.readOnly ?? false;
-    if (!this.readOnly) {
-      fs.mkdirSync(path.dirname(path.resolve(sqlitePath)), { recursive: true });
+    this.inMemory = sqlitePath === ":memory:";
+    if (!this.readOnly && !this.inMemory) {
+      fs.mkdirSync(path.dirname(path.resolve(sqlitePath)), { recursive: true, mode: 0o700 });
+      if (!fs.existsSync(sqlitePath)) {
+        try {
+          fs.closeSync(fs.openSync(sqlitePath, "wx", 0o600));
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+        }
+      }
     }
     this.db = new DatabaseSync(sqlitePath, this.readOnly ? { readOnly: true } : {});
     this.db.exec("PRAGMA busy_timeout=5000;");
     if (!this.readOnly) {
-      this.db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;");
+      this.db.exec("PRAGMA secure_delete=ON; PRAGMA temp_store=MEMORY;");
+      if (!this.inMemory) this.db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;");
       this.db.exec(SCHEMA_SQL);
       this.tx(() => {
         this.db.exec(`

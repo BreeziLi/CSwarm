@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>CSwarm · 科研组队</title>
+  <style>/* CSS */</style>
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <div class="brand">
+        <svg width="33" height="34" viewBox="0 0 36 36" aria-hidden="true">
+          <path d="M28 8 18 3 5 10v16l13 7 10-5M5 10l13 8v15M18 18l10-5" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/>
+          <g fill="#09978b"><circle cx="28" cy="8" r="4"/><circle cx="18" cy="18" r="4"/><circle cx="28" cy="28" r="4"/></g>
+        </svg>
+        CSwarm <span>科研组队</span>
+      </div>
+      <div class="bar-actions">
+        <span class="local"><i></i>离线规划</span>
+        <input id="file" type="file" accept=".json,application/json" hidden>
+        <button id="load" data-icon="upload">导入配置</button>
+        <button id="save" data-icon="download">保存配置</button>
+        <button id="workbench" class="primary" data-icon="runner">任务工作台</button>
+      </div>
+    </div>
+  </header>
+  <main class="wrap" id="planner">
+    <section class="phase" aria-label="研究阶段">
+      <div class="line">
+        <h2>研究阶段</h2>
+        <button id="auto" class="flat" aria-pressed="true" data-icon="scan">自动识别</button>
+      </div>
+      <div id="stages"></div>
+    </section>
+    <div class="workspace">
+      <aside class="sheet controls">
+        <div class="line">
+          <h2><label for="goal">研究目标</label></h2>
+          <select id="example" aria-label="加载目标示例">
+            <option value="">切换示例</option>
+            <option value="tradeoff">安全与完成率</option>
+            <option value="dual">同版双目标</option>
+            <option value="missing">实验缺件</option>
+            <option value="frozen">冻结稿投稿</option>
+          </select>
+        </div>
+        <textarea id="goal" rows="4" maxlength="4000" spellcheck="false" autocomplete="off" placeholder="描述想解答的问题、已有结果和当前困难…"></textarea>
+        <div class="line helper"><span id="exampleNote"></span><button class="flat" id="clear">清空目标</button></div>
+        <section>
+          <div class="line"><h2>研究情况</h2><button id="editSignals" class="flat" data-icon="plus">补充情况</button></div>
+          <div id="conditions"></div>
+        </section>
+        <section>
+          <div class="line"><h2>团队偏好</h2><button id="editRoles" class="flat" data-icon="settings">调整角色</button></div>
+          <div id="preferences"></div>
+          <label class="line" for="parallel">每轮最多<select id="parallel"></select></label>
+          <div id="resourceFields" hidden>
+            <label class="line" for="resources">资源假设
+              <select id="resources">
+                <option value="local">只用本地资料</option>
+                <option value="pilot">有短测资源</option>
+                <option value="full">有正式实验资源</option>
+              </select>
+            </label>
+            <label id="pilotField"><input type="checkbox" id="pilot">已有短测通过记录</label>
+          </div>
+        </section>
+        <div class="privacy" data-icon="shield">只在本页生成建议，不启动成员、模型或云资源。关闭后不保留输入。</div>
+      </aside>
+      <section class="sheet output" aria-label="科研分工建议">
+        <div class="line top">
+          <div><h1 id="title"></h1><p id="why"></p></div>
+          <button class="primary" id="copy" data-icon="copy">复制分工</button>
+        </div>
+        <div id="warnings" role="status"></div>
+        <div id="gates"></div>
+        <div class="line roster">
+          <h2 id="size" aria-live="polite"></h2>
+          <div class="actions">
+            <button id="compare" class="flat" data-icon="compare">留作对比</button>
+            <button id="expand" class="flat">全部展开</button>
+          </div>
+        </div>
+        <div id="changes"></div>
+        <div id="waves"></div>
+      </section>
+    </div>
+  </main>
+  <main class="wrap" id="tasks" hidden>
+    <nav id="modes" aria-label="科研任务">
+      <button data-page="demo">离线演练</button>
+      <button data-page="prepare">准备任务包</button>
+      <button data-page="inspect">查看报告</button>
+    </nav>
+    <section id="prepare" class="workspace" hidden>
+      <aside class="sheet controls">
+        <h2>沿用当前分工</h2>
+        <p id="planText"></p>
+        <div id="planPeople"></div>
+        <label class="line" for="cap">每项返工上限
+          <select id="cap"><option value="0">不返工</option><option value="1" selected>1 次</option><option value="2">2 次</option></select>
+        </label>
+        <p class="privacy">网页只准备任务包。命令行确认后，每位成员和模型服务都会收到研究目标及全部证据。请只使用获准共享的脱敏材料。</p>
+      </aside>
+      <section class="sheet output">
+        <h1>准备任务包</h1>
+        <p class="hint">先在组队页确认阶段和成员。任务包与执行记录包含明文，请保存在本机私有目录。</p>
+        <label class="field" for="version">输入版本</label>
+        <input id="version" placeholder="例：表 2 · 复核版 R03" maxlength="96" autocomplete="off">
+        <div class="line evidenceTitle"><h2>共享证据</h2><button id="addEvidence" class="flat" data-icon="plus">添加证据</button></div>
+        <div id="evidence"></div>
+        <p role="alert" id="packageError"></p>
+        <div class="line"><button id="resetPack">清空证据</button><button id="savePack" class="primary" data-icon="download">导出任务包</button></div>
+        <details id="instructions">
+          <summary>如何交给本机 Codex 运行</summary>
+          <p>将任务包放入本机私有目录。在项目根目录运行以下命令，替换示例路径。首次只显示预览，请核对发送范围和模型用量。</p>
+          <code>node dist/cli.js research-run start --input "D:/work/task.json" --dir "D:/work/run-01"</code>
+          <p>使用已登录的独立配置。核对预览后，在同一命令后追加输出的确认参数。结束后可在「查看报告」中导入结果。</p>
+        </details>
+      </section>
+    </section>
+    <section id="review" class="workspace">
+      <aside class="sheet controls">
+        <section id="demo" aria-label="离线演练">
+          <div class="line"><h2>演练进度</h2><span class="chip" id="roundCount"></span></div>
+          <p class="hint">匿名合成数据 · 不调用模型</p>
+          <div id="steps"></div>
+          <div class="line"><button id="previous">上一步</button><button class="primary" id="forward">下一步</button></div>
+          <details id="sources"><summary>查看两张原始表</summary></details>
+        </section>
+        <section id="inspect" hidden>
+          <h2>导入本地报告</h2>
+          <p>在项目根目录将状态保存为 UTF-8 JSON，替换示例路径。</p>
+          <code>node dist/cli.js research-run status --dir "D:/work/run-01" --json</code>
+          <input type="file" id="reportFile" hidden accept=".json,application/json">
+          <button id="importReport" data-icon="upload">选择报告</button>
+          <p class="hint">只展示所选文件的内容。请在原运行目录核对记录完整性。</p>
+        </section>
+      </aside>
+      <section class="sheet output" aria-live="polite" id="report"></section>
+    </section>
+  </main>
+  <dialog id="picker" aria-labelledby="pickerHeading">
+    <div class="line"><h2 id="pickerHeading"></h2><button id="close" aria-label="取消" class="flat" data-icon="x"></button></div>
+    <p id="pickerHint"></p>
+    <input type="search" id="query" placeholder="按角色或任务搜索" aria-label="筛选条目" autocomplete="off">
+    <div id="choices"></div>
+    <div class="line"><button id="reset" class="flat">恢复推荐</button><button class="primary" id="apply">应用调整</button></div>
+  </dialog>
+  <dialog id="transfer" aria-labelledby="transferTitle">
+    <h2 id="transferTitle"></h2><p id="transferNote"></p>
+    <textarea id="transferText" rows="10" aria-label="分工建议" readonly hidden></textarea>
+    <div class="actions"><button id="cancelTransfer">关闭</button><button id="download" class="primary">保存 JSON</button></div>
+  </dialog>
+  <div role="status" id="toast" hidden></div>
+  <script>/* APP */</script>
+</body>
+</html>

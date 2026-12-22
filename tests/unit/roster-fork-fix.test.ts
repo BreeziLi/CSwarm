@@ -1,3 +1,4 @@
+// Modified by CSwarm from Anthemy/codex-swarm.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -457,7 +458,8 @@ describe("Slice A: fork coordinator, ghost cleanup, AggregateError details, erro
     const res = await manager.handleSwarmTool(coordCaller, {
       action: "add",
       name: "qa",
-      brief: "Run visual checks."
+      brief: "Run visual checks.",
+      mcp_allowlist: ["extra_a", "extra_b", "swarm", "swarm_direct"]
     });
     expect(res).toMatchObject({ status: "added" });
 
@@ -465,8 +467,8 @@ describe("Slice A: fork coordinator, ghost cleanup, AggregateError details, erro
     const cfg = (startCall?.params as { config: Record<string, unknown> }).config;
 
     expect(cfg["mcp_servers.node_repl.enabled"]).toBe(false);
-    expect(cfg).not.toHaveProperty("mcp_servers.extra_a.enabled");
-    expect(cfg).not.toHaveProperty("mcp_servers.extra_b.enabled");
+    expect(cfg["mcp_servers.extra_a.enabled"]).toBeUndefined();
+    expect(cfg["mcp_servers.extra_b.enabled"]).toBe(false);
     expect(cfg["mcp_servers.openchatcut.enabled"]).toBe(false);
     expect(cfg["mcp_servers.swarm.enabled"]).toBe(false);
     expect(cfg["mcp_servers.swarm_direct.enabled"]).toBe(false);

@@ -1,5 +1,7 @@
 # Security Policy
 
+<!-- Modified by CSwarm from Anthemy/codex-swarm. -->
+
 ## Supported Versions
 
 | Version | Supported |
@@ -16,6 +18,9 @@
 - **Canonicalized Artifact Allowlist**: `/api/swarms/:swarmId/frame` resolves paths with `fs.realpathSync.native` and rejects any path outside the active swarm repository, managed worktrees, or swarm state directory, as well as non-image extensions.
 - **Sandbox & Lease Enforcement**: Reviewer/verifier roles default to `sandbox: "read-only"`. Workers in `inherit` mode are constrained by `owned_paths` writable roots and audited via per-turn `fileChange` and `git diff` checks.
 - **Dirty Worktree Archival**: Non-force `kill` archives uncommitted or unmerged changes to `refs/swarm-archive/...` and rejects destructive deletion unless `force: true` is passed.
+- **Host approvals**. A supplied merge acceptance command needs an exact one-use command and directory approval. It runs with host privileges. Review the merged scripts before granting permission.
+- **Private data**. The default local SQLite database contains board messages and live access URLs. Private board mode uses memory and skips error logs. Separate Codex history, workspaces and exports can survive. See [runtime and retention](README.md#runtime-and-retention).
+- **Worker access**. Worker sandbox networking and external tools are off by default. Tools have their own permissions. Only authorize the minimum needed.
 
 ## Reporting a Vulnerability
 

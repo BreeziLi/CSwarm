@@ -1,3 +1,4 @@
+// Modified by CSwarm from Anthemy/codex-swarm.
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -50,6 +51,16 @@ import {
   type WorkerTransport
 } from "./worker-transport.js";
 import type { WorkspaceOps } from "./workspace-ops.js";
+
+export function checkCleanupWorkspaces(members: MemberRecord[]): void {
+  const remaining = members.filter(m => m.role === "worker" && m.workspaceMode !== "inherit" &&
+    m.workspacePath && fs.existsSync(m.workspacePath));
+  if (remaining.length) {
+    throw new SwarmError("DIRTY_WORKTREE_GUARD",
+      "Isolated workspaces still exist. Review, merge and retire these workers before cleaning. Force discards their local work.",
+      { workers: remaining.map(m => m.instanceId) });
+  }
+}
 
 const COORDINATOR_THREAD_SOURCE_KINDS: readonly ThreadSourceKind[] = [
   "cli",
@@ -782,6 +793,9 @@ export class RosterManager {
               : parentMember.modelProvider;
         const effort: EffortLevel = item.effort ?? input.effort ?? parentMember.effort ?? "high";
         const sandbox: SandboxMode = inferDefaultSandboxMode(item.logicalName, item.sandbox ?? input.sandbox);
+        if (sandbox === "danger-full-access") {
+          throw new SwarmError("PERMISSION_DENIED", "Workers require a read-only or workspace-write sandbox.");
+        }
         const requestedChannels =
           item.channels && item.channels.length > 0
             ? item.channels
@@ -1154,7 +1168,7 @@ export class RosterManager {
         target.lastErrorCode !== null &&
         QUOTA_ERROR_CODES.has(target.lastErrorCode);
 
-      if (target.threadId) {
+      if (target.threadId && !wasQuotaStopped) {
         await this.deps.workerTransport.updateModelInPlace(target.threadId, appliedModel, appliedEffort);
       }
 
@@ -1163,9 +1177,8 @@ export class RosterManager {
       let nextTurnId = target.activeTurnId;
 
       if (wasQuotaStopped && target.threadId) {
-        await this.deps.workerTransport
-          .resume(swarm, target, { model: appliedModel, modelProvider: appliedProvider })
-          .catch(() => undefined);
+        // A failed restore can leave the worker without its intended permissions.
+        await this.deps.workerTransport.resume(swarm, target, { model: appliedModel, modelProvider: appliedProvider });
         const resumeTurn = await this.deps.appServer.request<{ turn: { id: string } }>("turn/start", {
           threadId: target.threadId,
           model: appliedModel,
@@ -1528,6 +1541,7 @@ export class RosterManager {
       );
     }
 
+    if (!force) checkCleanupWorkspaces(allMembers);
     const interruptedWorkers: MemberRecord[] = [];
     for (const m of allMembers) {
       this.deps.wakeups.cancel(swarmId, m.instanceId);

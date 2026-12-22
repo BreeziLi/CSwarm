@@ -1,3 +1,4 @@
+// Modified by CSwarm from Anthemy/codex-swarm.
 import { EventEmitter } from "node:events";
 import path from "node:path";
 import {
@@ -128,7 +129,7 @@ export class LifecycleManager implements ILifecycleManager {
         postSystemMessage: (swarmId, text) => this.postSystemMessage(swarmId, text),
         hasTurnCompleted: (turnId) => this.turnDriver.hasTurnCompleted(turnId),
         onError: (entry) => {
-          if (!this.swarmHome) return;
+          if (!this.swarmHome || this.store.inMemory) return;
           appendSwarmErrorLog(
             path.join(getSwarmPaths(this.swarmHome).logsDir, "errors.log"),
             entry

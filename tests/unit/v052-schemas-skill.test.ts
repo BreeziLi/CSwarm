@@ -1,3 +1,4 @@
+// Modified by CSwarm from Anthemy/codex-swarm.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -58,7 +59,8 @@ describe("v0.5.2 tool schemas, worker tool surface, and skill/doc parity", () =>
       expect(memberProps[field]?.description?.trim().length ?? 0).toBeGreaterThan(10);
     }
 
-    expect(memberProps.mcp_allowlist?.description).toMatch(/Omit to inherit/i);
+    expect(memberProps.mcp_allowlist?.description).toMatch(/inherit none/i);
+    expect(memberProps.mcp_allowlist?.description).toMatch(/host-approved/i);
     expect(memberProps.mcp_allowlist?.description).toMatch(/multi-agent/i);
     expect(props.mcp_allowlist?.description).toBe(memberProps.mcp_allowlist?.description);
 
@@ -129,6 +131,9 @@ describe("v0.5.2 tool schemas, worker tool surface, and skill/doc parity", () =>
     expect(skillMd).toMatch(/plan\.tasks.*MUST match worker logical names/i);
     expect(skillMd).toMatch(/swarm\{action:"status"\}/);
     expect(skillMd).toMatch(/Materialize large pasted specs/i);
+    expect(skillMd).not.toContain('"fork": "coordinator"');
+    expect(skillMd).toContain("explicit permission to share the source history");
+    expect(skillMd).toContain("separate scoped writer");
     expect(skillMd).toMatch(/kill.*compacted worker first/i);
     expect(skillMd).toMatch(/never inside `swarm_wait` arguments/i);
 

@@ -1,8 +1,9 @@
+// Modified by CSwarm from Anthemy/codex-swarm.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkspaceManager } from "../../src/engine/workspace-manager.js";
 import { AppServerClient } from "../../src/protocol/app-server-client.js";
 import { resolveCodexBinary } from "../../src/protocol/binary-resolver.js";
@@ -413,6 +414,7 @@ function initTempGitRepo(): {
   swarmHome: string;
   store: SwarmStore;
   manager: WorkspaceManager;
+  approvedManager: (command: string) => WorkspaceManager;
 } {
   const base = makeTempDir("codex-swarm-ws-test-");
   const rawRepo = path.join(base, "repo");
@@ -437,9 +439,13 @@ function initTempGitRepo(): {
   const repoRoot = canonicalizePath(rawRepo);
   const paths = getSwarmPaths(swarmHome);
   const store = new SwarmStore(paths.sqlitePath);
-  const manager = new WorkspaceManager({ store, swarmHome, gitBin: GIT_BIN });
+  const host = { store, swarmHome, gitBin: GIT_BIN };
+  const manager = new WorkspaceManager(host);
+  const approvedManager = (command: string) => new WorkspaceManager({
+    ...host, acceptanceApproval: { cwd: repoRoot, command }
+  });
 
-  return { repoRoot, swarmHome, store, manager };
+  return { repoRoot, swarmHome, store, manager, approvedManager };
 }
 
 describe("engine/workspace-manager", () => {
@@ -633,8 +639,10 @@ describe("engine/workspace-manager", () => {
     }
   });
 
-  it("supports branch clone mode, fetches archive ref on force kill, and merges with acceptanceCmd & conflict recovery", async () => {
-    const { repoRoot, store, manager } = initTempGitRepo();
+  it("supports branch clone mode, fetches archive ref on force kill, and merges with acceptanceCmd & conflict recovery", async ({ onTestFinished }) => {
+    vi.stubEnv("SWARM_ACCEPTANCE_TEST_MARKER", "host-only");
+    onTestFinished(() => { vi.unstubAllEnvs(); });
+    const { repoRoot, store, manager, approvedManager } = initTempGitRepo();
     try {
       store.createSwarm({
         swarmId: "sw-merge",
@@ -662,29 +670,7 @@ describe("engine/workspace-manager", () => {
       gitSync(authorWs.workspacePath, ["add", "-A"]);
       gitSync(authorWs.workspacePath, ["commit", "-m", "feat: add parser feature"]);
 
-      // Failing acceptanceCmd must block merge with ACCEPTANCE_CMD_FAILED
-      await expect(
-        manager.mergeWorkspace({
-          swarmId: "sw-merge",
-          repoRoot,
-          targetCwd: repoRoot,
-          sourceWorkspacePath: authorWs.workspacePath,
-          sourceBranch: authorWs.gitBranch!,
-          instanceId: "author#1",
-          logicalName: "author",
-          strategy: "merge-no-ff",
-          acceptanceCmd:
-            process.platform === "win32"
-              ? "Write-Error 'unit test failed'; exit 2"
-              : "echo 'unit test failed' >&2; exit 2"
-        })
-      ).rejects.toMatchObject({
-        code: "ACCEPTANCE_CMD_FAILED"
-      });
-      expect(fs.existsSync(path.join(repoRoot, "src", "parser", "feature.ts"))).toBe(false);
-
-      // Passing acceptanceCmd merges cleanly into main
-      const mergeRes = await manager.mergeWorkspace({
+      const target = {
         swarmId: "sw-merge",
         repoRoot,
         targetCwd: repoRoot,
@@ -692,12 +678,39 @@ describe("engine/workspace-manager", () => {
         sourceBranch: authorWs.gitBranch!,
         instanceId: "author#1",
         logicalName: "author",
-        strategy: "merge-no-ff",
-        acceptanceCmd:
-          process.platform === "win32"
-            ? "if (-not (Test-Path 'src/parser/feature.ts')) { exit 1 }; exit 0"
-            : "test -f src/parser/feature.ts"
+        strategy: "merge-no-ff"
+      } as const;
+      const preHead = gitSync(repoRoot, ["rev-parse", "HEAD"]);
+      const preReflog = gitSync(repoRoot, ["reflog"]);
+      const passCmd = process.platform === "win32"
+        ? "if ($env:SWARM_ACCEPTANCE_TEST_MARKER -or -not (Test-Path 'src/parser/feature.ts')) { exit 1 }; exit 0"
+        : "test -z \"$SWARM_ACCEPTANCE_TEST_MARKER\" && test -f src/parser/feature.ts";
+      await expect(manager.mergeWorkspace({ ...target, acceptanceCmd: passCmd })).rejects.toMatchObject({
+        code: "PERMISSION_DENIED",
+        details: { reason: "ACCEPTANCE_APPROVAL_REQUIRED" }
       });
+      expect(gitSync(repoRoot, ["rev-parse", "HEAD"])).toBe(preHead);
+      expect(gitSync(repoRoot, ["reflog"])).toBe(preReflog);
+      expect(fs.existsSync(path.join(repoRoot, "src", "parser", "feature.ts"))).toBe(false);
+
+      const failCmd = process.platform === "win32"
+        ? "Write-Error 'unit test failed'; exit 2"
+        : "echo 'unit test failed' >&2; exit 2";
+      const failing = approvedManager(failCmd);
+      await expect(
+        failing.mergeWorkspace({ ...target, acceptanceCmd: failCmd })
+      ).rejects.toMatchObject({
+        code: "ACCEPTANCE_CMD_FAILED"
+      });
+      await expect(failing.mergeWorkspace({ ...target, acceptanceCmd: failCmd }))
+        .rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+      expect(fs.existsSync(path.join(repoRoot, "src", "parser", "feature.ts"))).toBe(false);
+
+      // Passing acceptanceCmd merges cleanly into main
+      const passing = approvedManager(passCmd);
+      const mergeRes = await passing.mergeWorkspace({ ...target, acceptanceCmd: passCmd });
+      await expect(passing.mergeWorkspace({ ...target, acceptanceCmd: passCmd }))
+        .rejects.toMatchObject({ code: "PERMISSION_DENIED" });
 
       expect(mergeRes.acceptanceExitCode).toBe(0);
       expect(mergeRes.changedFiles).toEqual(["src/parser/feature.ts"]);
@@ -978,7 +991,7 @@ describe("engine/workspace-manager", () => {
   });
 
   it("executes batch mergeWorkspacesBatch with single post-merge acceptanceCmd and atomic rollback on conflict or gate failure", async () => {
-    const { repoRoot, store, manager } = initTempGitRepo();
+    const { repoRoot, store, manager, approvedManager } = initTempGitRepo();
     try {
       store.createSwarm({
         swarmId: "sw-batch-merge",
@@ -1024,38 +1037,7 @@ describe("engine/workspace-manager", () => {
 
       const preHead = gitSync(repoRoot, ["rev-parse", "HEAD"]);
 
-      // 1. Failing acceptance_cmd rolls back ALL merged branches atomically
-      await expect(
-        manager.mergeWorkspacesBatch({
-          swarmId: "sw-batch-merge",
-          repoRoot,
-          targetCwd: repoRoot,
-          targets: [
-            {
-              sourceWorkspacePath: boardWs.workspacePath,
-              sourceBranch: boardWs.gitBranch!,
-              instanceId: "board#1",
-              logicalName: "board"
-            },
-            {
-              sourceWorkspacePath: timerWs.workspacePath,
-              sourceBranch: timerWs.gitBranch!,
-              instanceId: "timer#1",
-              logicalName: "timer"
-            }
-          ],
-          strategy: "merge-no-ff",
-          acceptanceCmd: "exit 3"
-        })
-      ).rejects.toMatchObject({ code: "ACCEPTANCE_CMD_FAILED" });
-
-      expect(gitSync(repoRoot, ["rev-parse", "HEAD"])).toBe(preHead);
-      expect(gitSync(repoRoot, ["status", "--porcelain"])).toBe("");
-      expect(fs.existsSync(path.join(repoRoot, "src", "board.ts"))).toBe(false);
-      expect(fs.existsSync(path.join(repoRoot, "src", "timer.ts"))).toBe(false);
-
-      // 2. Passing acceptance_cmd verifies integrated main ONCE and commits both branches
-      const okBatch = await manager.mergeWorkspacesBatch({
+      const batch = {
         swarmId: "sw-batch-merge",
         repoRoot,
         targetCwd: repoRoot,
@@ -1073,12 +1055,28 @@ describe("engine/workspace-manager", () => {
             logicalName: "timer"
           }
         ],
-        strategy: "merge-no-ff",
-        acceptanceCmd:
-          process.platform === "win32"
-            ? "if (-not (Test-Path 'src/board.ts') -or -not (Test-Path 'src/timer.ts')) { exit 1 }; exit 0"
-            : "test -f src/board.ts && test -f src/timer.ts"
-      });
+        strategy: "merge-no-ff" as const
+      };
+      // Reject before touching Git, including when the command would succeed.
+      const preReflog = gitSync(repoRoot, ["reflog"]);
+      await expect(manager.mergeWorkspacesBatch({ ...batch, acceptanceCmd: "exit 0" }))
+        .rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+      expect(gitSync(repoRoot, ["reflog"])).toBe(preReflog);
+
+      // 1. Failing acceptance_cmd rolls back ALL merged branches atomically
+      await expect(
+        approvedManager("exit 3").mergeWorkspacesBatch({ ...batch, acceptanceCmd: "exit 3" })
+      ).rejects.toMatchObject({ code: "ACCEPTANCE_CMD_FAILED" });
+      expect(gitSync(repoRoot, ["rev-parse", "HEAD"])).toBe(preHead);
+      expect(gitSync(repoRoot, ["status", "--porcelain"])).toBe("");
+      expect(fs.existsSync(path.join(repoRoot, "src", "board.ts"))).toBe(false);
+      expect(fs.existsSync(path.join(repoRoot, "src", "timer.ts"))).toBe(false);
+
+      // 2. Passing acceptance_cmd verifies integrated main ONCE and commits both branches
+      const passCmd = process.platform === "win32"
+        ? "if (-not (Test-Path 'src/board.ts') -or -not (Test-Path 'src/timer.ts')) { exit 1 }; exit 0"
+        : "test -f src/board.ts && test -f src/timer.ts";
+      const okBatch = await approvedManager(passCmd).mergeWorkspacesBatch({ ...batch, acceptanceCmd: passCmd });
       expect(okBatch.acceptanceExitCode).toBe(0);
       expect(okBatch.merged).toHaveLength(2);
       expect(okBatch.changedFiles.sort()).toEqual(["src/board.ts", "src/timer.ts"]);
