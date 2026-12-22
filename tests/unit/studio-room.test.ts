@@ -86,7 +86,8 @@ describe("live Studio room", () => {
   let room: Room | undefined;
   let abort: AbortController;
   beforeEach(() => {
-    tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cswarm-test-"));
+    // Resolve macOS /var aliases and Windows short names before comparing worker paths.
+    tmp = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), "cswarm-test-"));
     abort = new AbortController();
     transport = new Transport();
     opts = {

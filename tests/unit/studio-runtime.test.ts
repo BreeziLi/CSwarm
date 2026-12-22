@@ -77,7 +77,8 @@ describe("studio native Swarm batch", () => {
   let options: BatchOptions;
   let abort: AbortController;
   beforeEach(() => {
-    root = fs.mkdtempSync(path.join(os.tmpdir(), "studio-unit-"));
+    // Resolve macOS /var aliases and Windows short names before comparing worker paths.
+    root = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), "studio-unit-"));
     cwd = path.join(root, "本地项目");
     profile = path.join(root, "independent-profile");
     fs.mkdirSync(cwd);
