@@ -6,7 +6,7 @@ import { readInput } from "../command.js";
 import { demoExecutor, demoSpec } from "./demo.js";
 import { createJournal, openJournal, readJournal, type Journal } from "./journal.js";
 import { createNativeExecutor } from "./native.js";
-import { ResearchRun } from "./workflow.js";
+import { ResearchRun, workloadLines } from "./workflow.js";
 import type { Executor } from "./types.js";
 
 const help = `CSwarm 科研任务 · V1.5
@@ -123,9 +123,9 @@ export async function runWorkflowCommand(
           "所有成员和模型服务会收到研究目标、条件和全部证据，复核与返工还附相关交付和意见。请勿提供密钥、封存样本或未授权材料。",
           "证据　" + evidence.map(e => e.id + " (" + e.characters + " 字符)").join("、"),
           ...roster.map(m => "第 " + m.wave + " 轮　" + m.name + " · " + m.output),
+          ...workloadLines(run.workload),
           "本次最多推进 " + args.steps + " 批。下一批为 " + report.next.join("、"),
-          "每项最多返工 " + run.spec.maxRevisions + " 次。正常流程至多 " + report.maxJobs +
-            " 个成员任务，技术中断重试另计。会消耗模型额度并保存明文历史。",
+          "会消耗模型额度并保存明文历史。",
           ...report.warnings, stateLabels[report.status],
           "核对任务包后，在同一命令后追加 --confirm " + confirm
         ];

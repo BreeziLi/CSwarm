@@ -1,3 +1,4 @@
+// Modified by CSwarm for Vitest 4.
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
@@ -7,10 +8,6 @@ export default defineConfig({
     testTimeout: 30_000,
     hookTimeout: 30_000,
     pool: "forks",
-    poolOptions: {
-      forks: {
-        execArgv: ["--no-warnings=ExperimentalWarning"]
-      }
-    }
+    execArgv: ["--no-warnings=ExperimentalWarning"]
   }
 });

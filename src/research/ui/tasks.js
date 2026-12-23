@@ -1,5 +1,5 @@
 import { demoExecutor, demoSpec } from "../run/demo.js";
-import { ResearchRun } from "../run/workflow.js";
+import { ResearchRun, estimateWorkload, workloadLines } from "../run/workflow.js";
 import { roles } from "../catalog.js";
 
 const steps = ["准备共享证据", "两名作者提交", "复核安全拦截率", "退回正常任务完成率", "只重算退回项", "完成独立复核"];
@@ -150,9 +150,18 @@ export function setupTasks({ $, node, label, notify, current }) {
     const { plan, input } = current();
     $("planText").textContent = input.goal || "请返回组队页填写目标。";
     $("planPeople").replaceChildren(...(plan?.members ?? []).map(m => node("span",m.name,m.reviewer ? "chip pref" : "chip")));
-    $("savePack").disabled = !plan?.stage;
-    $("packageError").textContent = plan?.stage ? "" : "请先返回组队页确定阶段和成员。";
+    $("workload").replaceChildren();
+    let warning = "";
+    try {
+      if (!plan?.stage) throw new Error("请先返回组队页确定阶段和成员。");
+      const workload = estimateWorkload(plan, Number($("cap").value));
+      $("workload").append(...workloadLines(workload).map(line => node("p",line,"hint")));
+      warning = workload.warning;
+    } catch (error) { warning = error.message; }
+    $("savePack").disabled = !!warning;
+    $("packageError").textContent = warning;
   }
+  $("cap").onchange = prepare;
   function addEvidence() {
     const rows = $("evidence");
     const field = node("div","","sourceInput");
@@ -187,7 +196,8 @@ export function setupTasks({ $, node, label, notify, current }) {
   $("addEvidence").onclick = addEvidence;
   $("resetPack").onclick = () => {
     $("evidence").replaceChildren();
-    $("version").value = $("packageError").textContent = "";
+    $("version").value = "";
+    prepare();
     addEvidence();
   };
   addEvidence();

@@ -1,9 +1,9 @@
 import { planGoal } from "./planner.js";
 import { planResearch } from "../research/planner.js";
-import { loadRouting } from "./preferences.js";
+import { loadRouting, readStudioFile } from "./preferences.js";
 import { catalogSchema, nativeAssignments, routeMembers } from "./routing.js";
 import { z } from "zod";
-import fs from "node:fs";
+import { nativePost, receipts } from "./receipts.js";
 
 const rosterSchema=z.object({
   members:z.array(z.object({
@@ -16,8 +16,20 @@ const rosterSchema=z.object({
 // Optional, single-input helper packaged with the user-level Codex skill.
 async function main() {
   const [mode, status] = process.argv.slice(2);
-  if (mode && !["--route","--settings","--pending"].includes(mode)) throw Error("可使用 --route、--pending 或 --settings。");
+  if (mode && !["--route","--settings","--pending","--report"].includes(mode)) throw Error("可使用 --route、--pending、--report 或 --settings。");
   if (status && !status.endsWith(".json")) throw Error("需要本队状态文件路径。");
+  if (mode==="--report") {
+    if (!status) throw Error("请提供本队状态文件。");
+    const input = JSON.parse(readStudioFile(status,256000).data.toString("utf8"));
+    const {members} = rosterSchema.parse(input);
+    const events = z.array(z.object({
+      by:z.string(),to:z.array(z.string()).optional(),kind:z.string().optional(),
+      at:z.number().optional(),text:z.string()
+    }).passthrough()).parse(input.events);
+    const roster = members.map(m=>({name:m.id,review:m.review}));
+    process.stdout.write(JSON.stringify(receipts(events.map(nativePost),roster).summary)+"\n");
+    return;
+  }
   const routing = loadRouting(status);
   if (mode==="--settings") {
     process.stdout.write(JSON.stringify(routing)+"\n");
@@ -25,8 +37,8 @@ async function main() {
   }
   // Reuse the private roster and catalog without copying them into each prompt.
   if (mode==="--pending") {
-    if(!status || fs.statSync(status).size>256000) throw Error("请提供本队状态文件。");
-    const snapshot=rosterSchema.parse(JSON.parse(fs.readFileSync(status,"utf8")));
+    if(!status) throw Error("请提供本队状态文件。");
+    const snapshot=rosterSchema.parse(JSON.parse(readStudioFile(status,256000).data.toString("utf8")));
     const ready=new Set(snapshot.members.filter(m=>m.status==="done").map(m=>m.id));
     const pending=snapshot.members.filter(m=>!snapshot.completed&&m.id!=="root"&&m.status==="pending"&&
       m.dependsOn.every(d=>ready.has(d)))

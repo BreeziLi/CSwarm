@@ -1,4 +1,5 @@
 import { wires } from "./handoff.js";
+import { drawRecap } from "./recap.js";
 import { minimumDiagramHeight, stations } from "../handoff-layout.js";
 import { tierLabel } from "../routing.js";
 import { canMention, displayName, filterPosts, handoffPages, memberStates, messageLabels, orderedPosts, plannedLinks, replayFrame, unreadPosts } from "../pane-data.js";
@@ -11,6 +12,7 @@ function status(m) {
 }
 
 const paths = {
+  recap: "M3 20h18M5 16V9m6 7V4m6 12v-5",
   board: "M3 4h18v13H9l-5 4v-4H3Z M7 9h10M7 13h6",
   members: "M2 20q0-6 6-6t6 6M12 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM16 4q6 3 0 7m1 3q5 1 5 6",
   graph: "M5 17 11 7m2 0 6 10M8 19h8M15 5a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM8 19a3 3 0 1 1-6 0 3 3 0 1 1 6 0Zm14 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z",
@@ -87,11 +89,11 @@ export function createPane(container, { mention } = {}) {
   const tabs = box("tabs");
   tabs.setAttribute("role","group");
   tabs.setAttribute("aria-label","团队面板");
-  const pages = { board:box("board"), members:box("members"), graph:box("graph") };
+  const pages = { board:box("board"), members:box("members"), graph:box("graph"), recap:box("recap") };
   const selectors = {};
   const badge = el("span","badge");
   const size = el("span","size");
-  for (const [key,title] of Object.entries({board:"看板", members:"成员", graph:"关系图"})) {
+  for (const [key,title] of Object.entries({board:"看板", members:"成员", graph:"关系图", recap:"复盘"})) {
     const b = button("tab",title,()=>select(key),key);
     b.dataset.pane = key;
     selectors[key] = b;
@@ -349,7 +351,7 @@ export function createPane(container, { mention } = {}) {
     // A snapshot reports current state only. A replay must not attribute it
     // or a future model configuration to an earlier message.
     const state=cursor==null?status(m):"";
-    const title=[label(name)+" @"+name,state,cursor==null?meta:"",m?.brief].filter(Boolean).join("\n");
+    const title=[label(name)+" @"+name,state,cursor==null?meta:"",cursor==null?m?.brief:""].filter(Boolean).join("\n");
     const b=button("station","",()=>focusPerson(name),null,"筛选 "+label(name)+" 的关系");
     b.title=title;
     b.setAttribute("aria-label","筛选 "+title.replaceAll("\n","，")+" 的关系");
@@ -359,7 +361,7 @@ export function createPane(container, { mention } = {}) {
     pressed(b,selected===name);
     const nameRow=box("line",el("strong","name",label(name)));
     const tier=cursor==null && Object.hasOwn(tierLabel,m?.tier) ? m.tier : "";
-    const role=tier || (m?.review?"review":"worker");
+    const role=tier || (cursor==null && m?.review?"review":"worker");
     const mark=el("span","role");
     mark.dataset.role=role;
     mark.title=tierLabel[tier]||label(name);
@@ -450,7 +452,7 @@ export function createPane(container, { mention } = {}) {
       const clear=button("expand","显示全部",()=>focusPerson(selected),"clear");
       pairs.append(box("line",full,clear));
       if(cursor==null && profile(m))pairs.append(el("div","profile",profile(m)));
-      if(m?.brief)pairs.append(el("div","brief",m.brief));
+      if(cursor==null && m?.brief)pairs.append(el("div","brief",m.brief));
       pairs.append(button("expand","查看往来消息",()=>byMember(selected),"board"));
     }
     const recent=posts.find(p=>p.seq===deliveries[0]?.lastSeq);
@@ -496,6 +498,13 @@ export function createPane(container, { mention } = {}) {
     syncUnread();
     if(tab==="board")drawBoard(reset);
     else if(tab==="members")drawMembers();
+    else if(tab==="recap") {
+      if(cursor!=null && index()===-1)cursor=posts[0]?.seq??null;
+      drawRecap(pages.recap, posts, members, cursor, { label, el, button, box, glyph, stamp,
+        follow:()=>{cursor=null;render();},
+        jump:seq=>{cursor=seq;page=0;selected="";detail.scrollTop=0;pages.graph.scrollTop=0;select("graph");}
+      });
+    }
     else drawGraph();
   }
   function update(view) {

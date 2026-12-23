@@ -29,6 +29,20 @@ async function cli(args: string[], native?: () => Executor) {
 }
 
 describe("research-run command", () => {
+  it("distinguishes first-pass and whole-run work from step and billing limits", async () => {
+    const stdout = new PassThrough(), native = vi.fn(() => demoExecutor);
+    const code = await runWorkflowCommand(["start", "--input", file, "--dir", dir, "--steps", "1"],
+      stdout, new PassThrough(), { native, profile: root });
+    expect(code).toBe(0);
+    const output = String(stdout.read());
+    expect(output).toContain("作者提交 2 项，每项由 1 人复核，共 2 次复核");
+    expect(output).toContain("全程最多提交 4 次（2 批），复核 4 次（4 批）");
+    expect(output).toContain("至多 8 个成员任务，不含失败或中断重试");
+    expect(output).toContain("不是请求或计费上限");
+    expect(output).toContain("本次最多推进 1 批");
+    expect(native).not.toHaveBeenCalled();
+  });
+
   it("reopens the demo after the sole rejection and only reruns the affected item", async () => {
     const first = await cli(["demo", "--steps", "3"]);
     expect(first.json).toMatchObject({ mode: "demo", accepted: 1, next: ["utility:2:author"] });

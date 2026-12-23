@@ -80,10 +80,12 @@ describe("local Studio HTTP host", () => {
     const page = await fetch(origin);
     expect(page.headers.get("referrer-policy")).toBe("no-referrer");
     expect(page.headers.get("cache-control")).toContain("no-store");
+    expect(page.headers.get("cross-origin-resource-policy")).toBe("same-origin");
     expect(page.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
     expect(await page.text()).toBe("<h1>Studio</h1>");
     expect((await fetch(origin + "/api", { headers })).status).toBe(403);
-    const overrides: Record<string, string>[] = [{ origin: "" }, { origin: "null" }, { authorization: "" }, { "content-type": "text/plain" }];
+    const overrides: Record<string, string>[] = [{ origin: "" }, { origin: "null" }, { authorization: "" },
+      { "content-type": "text/plain" }, { "sec-fetch-site": "cross-site" }, { "sec-fetch-site": "same-site" }];
     for (const change of overrides) {
       const response = await fetch(origin + "/api", {
         method: "POST", headers: { ...headers, ...change }, body: JSON.stringify({ action: "state" })
@@ -92,6 +94,8 @@ describe("local Studio HTTP host", () => {
       expect(await response.text()).not.toContain(cwd);
     }
     expect((await fetch(origin + "/api", { method: "POST", headers, body: "{" })).status).toBe(400);
+    const invalid = await fetch(origin + "/api", { method: "POST", headers, body: "null" });
+    expect(await invalid.json()).toEqual({ error: "请求格式不正确。" });
     await request({ action: "state", unused: "x".repeat(129 * 1024) }, 413);
     expect(runner).not.toHaveBeenCalled();
   });
@@ -198,6 +202,10 @@ describe("local Studio HTTP host", () => {
     const finished = await untilStatus("done");
     expect(finished.run?.tasks.map(m => m.attempt)).toEqual([2, 1, 2, 2]);
     expect(calls[3].jobs[0].prompt).toContain("缩短开场");
+    const beforeMove = calls.length;
+    fs.renameSync(cwd, path.join(root, "moved"));
+    await denied({ ...redo, confirm: true });
+    expect(calls).toHaveLength(beforeMove);
   });
 
   it("retains approved settings for writes, reviews, revisions and additions while preserving the editable plan", async () => {

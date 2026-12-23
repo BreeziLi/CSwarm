@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="246" viewBox="0 0 1200 246" role="img" aria-labelledby="title">
+  <title id="title">CSwarm — Multi-agent teams for Codex</title>
+  <defs>
+    <linearGradient id="night" x2="1" y2=".32"><stop stop-color="#10162f"/><stop offset="1" stop-color="#302265"/></linearGradient>
+    <linearGradient id="edge"><stop stop-color="#786dff"/><stop offset="1" stop-color="#62efd2"/></linearGradient>
+    <pattern id="grid" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="5" cy="5" r="1.25" fill="#b9baff" opacity=".17"/></pattern>
+    <g id="port"><circle r="16" fill="#211f50" stroke="#9486ff" stroke-width="2"/><circle r="6" fill="#c7c2ff"/></g>
+    <path id="check" d="M-6 0l4 4 8-9" stroke="#123146" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  </defs>
+  <rect width="1200" height="246" rx="22" fill="url(#night)"/>
+  <rect width="1200" height="246" rx="22" fill="url(#grid)"/>
+  <g stroke-width="3" fill="none" stroke="url(#edge)">
+    <path d="M606 123C682 123 672 49 745 49H849C924 49 907 123 995 123H1120"/>
+    <path d="M606 123H995" stroke-dasharray="7 7" stroke="#aa9eff"/>
+    <path d="M606 123C682 123 672 197 745 197H849C924 197 907 123 995 123"/>
+  </g>
+  <g fill="#b0affc"><circle cx="606" cy="123" r="9"/><circle cx="688" cy="71" r="4"/><circle cx="890" cy="187" r="4"/></g>
+  <use href="#port" x="745" y="49"/><use href="#port" x="745" y="197"/><use href="#port" x="849" y="123"/>
+  <g fill="#5aebc7"><circle cx="849" cy="49" r="13"/><circle cx="1120" cy="123" r="16"/><circle cx="995" cy="123" r="7"/></g>
+  <use href="#check" x="849" y="49"/><use href="#check" x="1120" y="123"/>
+  <g transform="translate(118,123)" stroke-linejoin="round" stroke-width="8" stroke="#b2a8ff" fill="#2d2857">
+    <path d="M0-59 53-30V30L0 59-53 30V-30Z"/>
+    <path d="M-53-30 0 0 53-30M0 0v59" fill="none"/>
+    <circle r="15" fill="#f3f2ff" stroke="none"/><circle cx="53" cy="-30" r="14" fill="#56f0c8" stroke="none"/>
+  </g>
+  <g font-family="Inter,Segoe UI,Arial,sans-serif">
+    <text x="212" y="133" font-weight="700" font-size="87" letter-spacing="-4" fill="#fff">CSwarm</text>
+    <text x="216" y="176" font-size="23" fill="#c8c8fa">Multi-agent teams for Codex</text>
+  </g>
+</svg>

@@ -22,7 +22,7 @@ const planSchema = z.object({
 }).strict();
 
 export function localProject(input: string, profile: string) {
-  if (typeof input !== "string" || !path.isAbsolute(input) || /^(?:\\\\|\/\/)|[\x00-\x1f]/.test(input))
+  if (typeof input !== "string" || !path.isAbsolute(input) || /^[\\/]{2}|[\x00-\x1f]/.test(input))
     throw new Error("请输入本机项目文件夹的绝对路径。");
   let cwd: string;
   try {
@@ -31,7 +31,8 @@ export function localProject(input: string, profile: string) {
   } catch { throw new Error("找不到可用的本机项目目录。"); }
   if (cwd === path.parse(cwd).root || /^(?:\\\\|\/\/)/.test(cwd)
       || isPathWithinRoots(os.homedir(), [cwd])
-      || [profile, path.join(os.homedir(), ".codex")].some(p => isPathWithinRoots(p, [cwd]) || isPathWithinRoots(cwd, [p])))
+      || [profile, path.join(os.homedir(), ".codex"), path.join(os.homedir(), ".cswarm")]
+        .some(p => isPathWithinRoots(p, [cwd]) || isPathWithinRoots(cwd, [p])))
     throw new Error("请选择具体项目目录，避开系统根、个人主目录及 Codex 配置目录。");
   return cwd;
 }
@@ -117,7 +118,11 @@ export async function launchStudio(options: StudioOptions) {
         if (!room.closed || body.confirm !== true) throw new Error("先结束会话，再确认移除记录。");
         rooms.delete(room.id);
         return { rooms: overview() };
-      } else if (action === "room-post") await room.send(z.string().parse(text));
+      } else if (action === "room-post") {
+        const project = room.summary().cwd;
+        if (localProject(project, profile) !== project) throw new Error("会话项目目录已变化。");
+        await room.send(z.string().parse(text));
+      }
       else if (action !== "room-view") throw new Error("无效会话操作。");
       return { room: room.snapshot(), rooms: overview() };
     }
@@ -163,6 +168,8 @@ export async function launchStudio(options: StudioOptions) {
       return state();
     }
     if (!run) throw new Error("没有可操作的任务。");
+    if ((action === "resume" || action === "redo") && localProject(cwd, profile) !== cwd)
+      throw new Error("项目目录已变化，请重新选择。");
     if ((action === "resume" || action === "redo") && run.snapshot().plan.write &&
         Array.from(rooms.values()).some(r => r.writing)) throw new Error("已有写入任务，请等它完成。");
     if (action === "pause") run.pause();
@@ -183,12 +190,17 @@ export async function launchStudio(options: StudioOptions) {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
     res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
     const json = (status: number, data: unknown) => {
       res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
       res.end(JSON.stringify(data));
     };
-    if (!origin || "http://" + req.headers.host !== origin) return json(403, { error: "仅接受本机访问。" });
+    const site = req.headers["sec-fetch-site"];
+    if (!origin || "http://" + req.headers.host !== origin ||
+        (req.headers.origin !== undefined && req.headers.origin !== origin) ||
+        (site && site !== "same-origin" && !(site === "none" && req.method === "GET")))
+      return json(403, { error: "仅接受本机访问。" });
     if (req.method === "GET" && req.url === "/") {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
       return res.end(options.html);
@@ -205,7 +217,10 @@ export async function launchStudio(options: StudioOptions) {
         if (size > 128 * 1024) return json(413, { error: "请求内容过长。" });
         data.push(piece);
       }
-      const result = await action(JSON.parse(Buffer.concat(data).toString("utf8")));
+      const body = JSON.parse(Buffer.concat(data).toString("utf8"));
+      if (!body || typeof body !== "object" || Array.isArray(body))
+        return json(400, { error: "请求格式不正确。" });
+      const result = await action(body);
       json(200, result);
     } catch (e) {
       json(400, { error: e instanceof Error && !(e instanceof z.ZodError) && !(e instanceof SyntaxError)

@@ -99,6 +99,37 @@ function readReply(job: Job, raw: Reply): Result | null {
   } catch { return null; }
 }
 
+// A reviewer handles one submission per batch. The first parallel reviewers
+// finish all submissions before the next group starts (see next() below).
+export function estimateWorkload(plan: ResearchPlan, maxRevisions = 1) {
+  if (!plan.stage) throw new Error("研究阶段尚未确定，请手动选择。");
+  const authors = plan.members.filter(m => !m.reviewer);
+  const reviewers = plan.members.filter(m => m.reviewer);
+  if (!authors.length || !reviewers.length) throw new Error("需要至少一位作者和一位独立复核者。");
+  const passes = 1 + maxRevisions;
+  const firstAuthorJobs = authors.length;
+  const firstReviewJobs = firstAuthorJobs * reviewers.length;
+  const maxJobs = (firstAuthorJobs + firstReviewJobs) * passes;
+  const maxAuthorBatches = new Set(authors.map(m => m.wave)).size * passes;
+  const maxReviewBatches = firstAuthorJobs * Math.ceil(reviewers.length / plan.parallel) * passes;
+  return {
+    authors: authors.map(m => m.id), reviewers: reviewers.map(m => m.id),
+    firstBatch: authors.filter(m => m.wave === authors[0].wave).map(m => m.id),
+    firstAuthorJobs, firstReviewJobs, maxAuthorJobs: firstAuthorJobs * passes,
+    maxReviewJobs: firstReviewJobs * passes, maxAuthorBatches, maxReviewBatches, maxJobs,
+    maxRevisions, warning: maxJobs > 120 ? "预计调用超过 120 个任务，请缩小团队或降低返工上限。" : ""
+  };
+}
+
+export function workloadLines(w: ReturnType<typeof estimateWorkload>): string[] {
+  return [
+    `计划首批　${w.firstBatch.map(id => roles[id].name).join("、")}`,
+    `首轮　作者提交 ${w.firstAuthorJobs} 项，每项由 ${w.reviewers.length} 人复核，共 ${w.firstReviewJobs} 次复核。`,
+    `每项最多返工 ${w.maxRevisions} 次。全程最多提交 ${w.maxAuthorJobs} 次（${w.maxAuthorBatches} 批），复核 ${w.maxReviewJobs} 次（${w.maxReviewBatches} 批）。`,
+    `合计至多 ${w.maxJobs} 个成员任务，不含失败或中断重试。此数不是请求或计费上限。`
+  ];
+}
+
 /**
  * Only the coordinator changes task state. Workers supply data for one assigned slot.
  * A checkpoint stores dispatch intent before a model call and validated returns after it.
@@ -106,6 +137,7 @@ function readReply(job: Job, raw: Reply): Result | null {
 export class ResearchRun {
   readonly spec: RunSpec;
   readonly plan: ResearchPlan;
+  readonly workload: ReturnType<typeof estimateWorkload>;
   private readonly tasks: Task[];
   private readonly reviewers: RoleId[];
   private readonly entries: Entry[] = [];
@@ -113,15 +145,14 @@ export class ResearchRun {
   constructor(raw: unknown, readonly mode: Mode) {
     this.spec = parseSpec(raw);
     this.plan = planResearch(this.spec.plan);
-    if (!this.plan.stage) throw new Error("研究阶段尚未确定，请手动选择。");
-    this.tasks = this.plan.members.filter(r => !r.reviewer).map(r => ({ id: r.id, attempts: [] }));
-    this.reviewers = this.plan.members.filter(r => r.reviewer).map(r => r.id);
-    if (!this.tasks.length || !this.reviewers.length) throw new Error("需要至少一位作者和一位独立复核者。");
-    if (this.maxJobs > 120) throw new Error("预计调用超过 120 个任务，请缩小团队或降低返工上限。");
+    this.workload = estimateWorkload(this.plan, this.spec.maxRevisions);
+    if (this.workload.warning) throw new Error(this.workload.warning);
+    this.tasks = this.workload.authors.map(id => ({ id, attempts: [] }));
+    this.reviewers = [...this.workload.reviewers];
   }
 
   get maxJobs(): number {
-    return this.tasks.length * (1 + this.reviewers.length) * (1 + (this.spec.maxRevisions ?? 1));
+    return this.workload.maxJobs;
   }
 
   snapshot(): RunSnapshot {

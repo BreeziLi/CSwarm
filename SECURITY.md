@@ -9,7 +9,15 @@
 | `0.6.x` | Yes |
 | `< 0.6.0` | No |
 
-## Built-In Security & Isolation Model
+## Native skill and Studio
+
+Install from a reviewed checkout. The skill runs with the permissions of the current Codex session. The native board reads coordinator-provided summaries. Review markers express recorded decisions and do not grant privileges or prove identity. Local configuration and team files must be controlled by the current user.
+
+Keep loopback URLs private. Use a private, local directory for team files and avoid redirected paths or shared drives. Only preview a trusted self-contained HTML document (up to 32 MiB). Native archives omit private routing settings and unknown fields, but include display text and member details. Inspect exports before sharing. Metrics omit names and text, but counts and timing can still reveal activity.
+
+The skill installer checks the five expected files and refuses to overwrite a different installation by default. Explicit updates keep a backup outside the skills directory. If a process was terminated mid-update, check that no installation is active before removing a leftover `.cswarm-install.lock` directory. Inspect `cswarm-backups` before retrying.
+
+## Separate MCP mode
 
 `codex-swarm` is designed as a local-only developer orchestrator with the following boundaries:
 

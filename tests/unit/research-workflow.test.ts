@@ -65,6 +65,32 @@ describe("research coordinator contracts", () => {
 });
 
 describe("research assignment, review and revision", () => {
+  it.each([[1, 0], [2, 1], [4, 2]])("reaches the projected bounds at parallel=%i and revisions=%i", async (parallel, maxRevisions) => {
+    const run = new ResearchRun({
+      ...base, maxRevisions, plan: { ...base.plan, parallel, pin: ["utility", "cost", "numbers", "skeptic"] }
+    }, "codex");
+    const w = run.workload;
+    expect(w.authors.length).toBe(3);
+    expect(w.reviewers.length).toBe(3);
+    const batches: Job[][] = [];
+    while (run.report().next.length && batches.length <= w.maxJobs) {
+      await run.step(async jobs => {
+        batches.push([...jobs]);
+        return jobs.map(job => reply(job, job.kind === "author" ? valid : revise));
+      });
+    }
+    expect(run.report().status).toBe("blocked");
+    expect(batches[0].map(j => j.role)).toEqual(w.firstBatch);
+    expect(batches.filter(b => b[0].kind === "author")).toHaveLength(w.maxAuthorBatches);
+    expect(batches.filter(b => b[0].kind === "review")).toHaveLength(w.maxReviewBatches);
+    const jobs = batches.flat();
+    expect(jobs).toHaveLength(w.maxJobs);
+    expect(jobs.filter(j => j.kind === "author")).toHaveLength(w.maxAuthorJobs);
+    expect(jobs.filter(j => j.kind === "review")).toHaveLength(w.maxReviewJobs);
+    expect(jobs.filter(j => j.attempt === 1 && j.kind === "author")).toHaveLength(w.firstAuthorJobs);
+    expect(jobs.filter(j => j.attempt === 1 && j.kind === "review")).toHaveLength(w.firstReviewJobs);
+  });
+
   it("restores the demo after every batch and revises only the disputed cell", async () => {
     let run = new ResearchRun(demoSpec, "demo");
     const checkpoints: RunSnapshot[] = [];

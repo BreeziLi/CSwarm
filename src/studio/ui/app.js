@@ -689,6 +689,7 @@ const chat = createChat({
 match();
 if (hosted) void poll();
 
+import { nativePost } from "../receipts.js";
 const archive = document.getElementById("cswarm-archive");
 if (archive || (location.hostname==="127.0.0.1" && /^\/[a-f0-9]{36}\/native$/.test(location.pathname))) {
   document.body.classList.add("native-mode");
@@ -719,7 +720,7 @@ if (archive || (location.hostname==="127.0.0.1" && /^\/[a-f0-9]{36}\/native$/.te
       if(res && !res.ok)throw Error();
       const s=archive?JSON.parse(archive.textContent):await res.json();
       const members=s.members.map(m=>({name:m.id,label:m.role,brief:m.task,task:m.task,output:m.output||"按分工交付",review:!!m.review,dependsOn:m.dependsOn||[],nativeDone:m.status==="done",state:m.status==="done"?"waiting":m.status,model:m.model||"Codex",effort:m.effort,tier:m.tier}));
-      const messages=s.events.map((e,i)=>({seq:i+1,name:e.by,targets:e.to||[],text:e.text,kind:e.kind||"update",at:e.at||s.stamp}));
+      const messages=s.events.map(nativePost);
       routing.update(s,members,!!archive);
       const room={id:"native",strategy:"native",status:s.completed?"ready":"working",cwd:s.title,goal:s.title,context:s.goal,
         members,messages,actions:[],turns:s.stamp,since:messages[0]?.at||s.stamp,stamp:s.stamp,canPost:false};

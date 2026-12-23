@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import { execFileSync } from "node:child_process";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const distDir = path.join(root, "dist");
@@ -36,7 +37,7 @@ const app = await build({
   format: "iife", target: "es2022", write: false, minify: true, legalComments: "inline"
 });
 const studioPage = fs.readFileSync(path.join(studio, "index.html"), "utf8")
-  .replace("/* CSS */", () => ["style.css","chat.css","pane.css","policy.css"].map(file =>
+  .replace("/* CSS */", () => ["style.css","chat.css","pane.css","policy.css","recap.css"].map(file =>
     fs.readFileSync(path.join(studio, file), "utf8")).join("\n"))
   .replace("/* APP */", () => app.outputFiles[0].text);
 fs.writeFileSync(path.join(distDir, "swarm.html"), studioPage);
@@ -56,3 +57,7 @@ await build({
   platform: "node", bundle: true, target: "node22", format: "cjs",
   outfile: path.join(nativeSkill, "scripts", "board.cjs")
 });
+
+// Use the same exporter as a real team. The example contains only synthetic events.
+execFileSync(process.execPath, [path.join(nativeSkill, "scripts", "board.cjs"),
+  path.join(root, "examples", "review.json"), "--export", path.join(distDir, "demo.html")]);

@@ -1,33 +1,59 @@
 'use strict';
 // Read-only localhost panel for a coordinator-owned, intentionally small status file.
 const fs = require('node:fs'), http = require('node:http'), path = require('node:path');
-const {loadRouting,saveRouting}=require('../../../src/studio/preferences.ts');
+const {loadRouting,saveRouting,localFilePath,studioFilePath,readStudioFile}=require('../../../src/studio/preferences.ts');
+const {z}=require('zod');
 const {catalogSchema,routingProblem,routingSchema}=require('../../../src/studio/routing.ts');
 const token = require('node:crypto').randomBytes(18).toString('hex');
 const [file, preview, output] = process.argv.slice(2);
 const archive = preview === '--export';
 if (!file || !file.endsWith('.json') || (archive ? !output || !/\.html$/i.test(output) : preview && !/\.html$/i.test(preview)))
   throw new Error('Usage: node board.cjs status.json [preview.html]');
+// Only copy fields used by the viewer. Coordinator metadata is private.
+const optionalText=z.string().nullish();
+const snapshotSchema=z.object({
+  title:optionalText, goal:optionalText, completed:z.boolean().optional(), writer:optionalText,
+  members:z.array(z.object({
+    id:z.string(),role:optionalText,task:optionalText,status:optionalText,output:optionalText,
+    review:z.boolean().optional(),dependsOn:z.array(z.string()).nullish(),
+    model:optionalText,effort:optionalText,tier:optionalText
+  })),
+  events:z.array(z.object({
+    by:z.string(),to:z.array(z.string()).nullish(),text:z.string(),kind:optionalText,at:z.number().nullish(),
+    // Preserve an invalid reference as unusable evidence without copying arbitrary input.
+    basedOn:z.array(z.number()).optional().catch([0]),reviewOf:z.number().nullish().catch(0),
+    verdict:z.string().regex(/^(accept|revise)$/).nullish().catch('invalid')
+  }))
+});
+const previewFile=!archive && preview && localFilePath(preview);
+const previewLimit=32*1024*1024;
+function hasPreview() {
+  if(!previewFile)return false;
+  try {
+    const stat=fs.lstatSync(studioFilePath(previewFile));
+    return stat.isFile() && stat.nlink===1 && stat.size<=previewLimit;
+  } catch { return false; }
+}
 function read() {
-  const st=fs.statSync(file);
-  if (!st.isFile() || st.size>256000) throw Error('Invalid status file');
-  const {title,goal,members,events,completed,models=[],writer}=JSON.parse(fs.readFileSync(file,'utf8'));
-  if (!Array.isArray(members) || !Array.isArray(events)) throw Error('Invalid roster');
+  const {data,stamp}=readStudioFile(file,256000);
+  const raw=JSON.parse(data.toString('utf8'));
+  const {title,goal,members,events,completed,writer}=snapshotSchema.parse(raw);
   let routing, issue;
   if (!archive) {
     try { routing=loadRouting(file); }
     catch(error) { issue=error.message; }
   }
-  return JSON.stringify({title,goal,members,events,completed,routing,issue,writer,
-    models:archive?undefined:catalogSchema.parse(models),stamp:st.mtimeMs,preview:!!(preview&&fs.existsSync(preview))});
+  return JSON.stringify({title,goal,members,events,completed,routing,issue,writer:archive?undefined:writer,
+    models:archive?undefined:catalogSchema.parse(raw.models??[]),stamp,preview:hasPreview()});
 }
 const initial = read();
 if(archive){
  const data = JSON.stringify({...JSON.parse(initial),preview:false}).replaceAll('<','\\u003c');
- const page=fs.readFileSync(path.join(__dirname,'studio.html'),'utf8');
+ const page=fs.readFileSync(path.join(__dirname,'studio.html'),'utf8')
+   .replace("connect-src 'self';frame-src 'self'", "connect-src 'none';frame-src 'none'");
  const result=page.replace('<body class="talk-mode">',tag=>tag+'<script type="application/json" id="cswarm-archive">'+data+'</script>');
  if(page===result)throw Error('Missing Studio template');
- fs.writeFileSync(output,result,{flag:'wx'});
+ fs.writeFileSync(studioFilePath(output),result,{flag:'wx',mode:0o600});
  process.exit(0);
 }
 let last=Date.now(), origin;
@@ -39,9 +65,11 @@ const server=http.createServer(async (req,res)=>{
   res.writeHead(code,{'content-type':type+'; charset=utf-8','cache-control':'no-store','referrer-policy':'no-referrer','x-content-type-options':'nosniff','cross-origin-resource-policy':'same-origin','content-security-policy':policy});
   res.end(body);
  };
- if(!origin||'http://'+req.headers.host!==origin||(req.headers.origin && req.headers.origin!==origin)||!req.url.startsWith('/'+token+'/'))return send(404);
+ if(!origin||'http://'+req.headers.host!==origin||(req.headers.origin!==undefined && req.headers.origin!==origin)||!req.url.startsWith('/'+token+'/'))return send(404);
  try{
   const route=req.url.slice(token.length+2);
+  const site=req.headers['sec-fetch-site'];
+  if(site && site!=='same-origin' && !(route==='native' && site==='none'))return send(403);
   if(route==='routing' && req.method==='POST'){
    if(req.headers.origin!==origin || req.headers['content-type']!=='application/json'||req.headers['x-cswarm-settings']!=='1')return send(403);
    const chunks=[];let length=0;
@@ -64,7 +92,10 @@ const server=http.createServer(async (req,res)=>{
   if(req.method!=='GET')return send(404);
   if(route==='native'){last=Date.now();return send(200,'text/html',fs.readFileSync(path.join(__dirname,'studio.html')))}
   if(route==='data'){last=Date.now();return send(200,'application/json',read())}
-  if(route==='preview'&&preview&&fs.existsSync(preview))return send(200,'text/html',fs.readFileSync(preview),true);
+  if(route==='preview' && hasPreview()){
+   if(req.headers['sec-fetch-dest'] && req.headers['sec-fetch-dest']!=='iframe')return send(403);
+   return send(200,'text/html',readStudioFile(previewFile,previewLimit).data,true);
+  }
   return send(404);
  }catch{return send(503)}
 });

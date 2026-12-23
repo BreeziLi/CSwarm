@@ -1,0 +1,190 @@
+{
+  "title": "CSwarm · 研究复现与复核演示",
+  "goal": "复核完成率，找出受数据修订影响的结论。合成示例，不含真实模型请求。",
+  "members": [
+    {
+      "id": "root",
+      "role": "主控",
+      "task": "设定口径与验收",
+      "effort": "high",
+      "status": "waiting",
+      "review": false,
+      "tier": "critical"
+    },
+    {
+      "id": "data",
+      "role": "样本核对",
+      "task": "核对样本分母和原始计数",
+      "effort": "low",
+      "status": "done",
+      "review": false,
+      "tier": "routine"
+    },
+    {
+      "id": "report",
+      "role": "统计分析",
+      "task": "按样本表计算完成率",
+      "effort": "medium",
+      "dependsOn": [
+        "data"
+      ],
+      "status": "done",
+      "review": false,
+      "tier": "standard"
+    },
+    {
+      "id": "audit",
+      "role": "独立复核",
+      "task": "检查计算过程和原始记录",
+      "effort": "high",
+      "dependsOn": [
+        "report"
+      ],
+      "status": "waiting",
+      "review": true,
+      "tier": "critical"
+    },
+    {
+      "id": "paper",
+      "role": "论文写作",
+      "task": "根据统计表更新结论",
+      "effort": "medium",
+      "dependsOn": [
+        "report"
+      ],
+      "status": "done",
+      "review": false,
+      "tier": "standard"
+    }
+  ],
+  "events": [
+    {
+      "by": "root",
+      "to": [
+        "data"
+      ],
+      "text": "核对 8 个样本，保留每条原始结果。",
+      "kind": "update",
+      "at": 1760000000000
+    },
+    {
+      "by": "data",
+      "to": [
+        "report"
+      ],
+      "text": "初始记录有 6 个成功样本，共 8 条。",
+      "kind": "done",
+      "at": 1760000042000
+    },
+    {
+      "by": "report",
+      "to": [
+        "audit"
+      ],
+      "text": "初稿完成率为 6/8（75%），请核对分子和分母。",
+      "kind": "done",
+      "at": 1760000064000,
+      "basedOn": [
+        2
+      ]
+    },
+    {
+      "by": "audit",
+      "to": [
+        "report"
+      ],
+      "text": "统计表与初始记录一致。",
+      "kind": "review",
+      "at": 1760000091000,
+      "reviewOf": 3,
+      "verdict": "accept"
+    },
+    {
+      "by": "paper",
+      "to": [
+        "root"
+      ],
+      "text": "讨论稿沿用初稿的 75% 完成率。",
+      "kind": "done",
+      "at": 1760000115000,
+      "basedOn": [
+        3
+      ]
+    },
+    {
+      "by": "root",
+      "to": [
+        "paper"
+      ],
+      "text": "已核对讨论稿和统计初稿的数值。",
+      "kind": "review",
+      "at": 1760000127000,
+      "reviewOf": 5,
+      "verdict": "accept"
+    },
+    {
+      "by": "data",
+      "to": [
+        "report"
+      ],
+      "text": "更正样本表。第 7 条任务超时，应计为失败。共 5 条成功，3 条失败。",
+      "kind": "done",
+      "at": 1760000163000
+    },
+    {
+      "by": "root",
+      "to": [
+        "data"
+      ],
+      "text": "逐项复核后确认更正。",
+      "kind": "review",
+      "at": 1760000185000,
+      "reviewOf": 7,
+      "verdict": "accept"
+    },
+    {
+      "by": "audit",
+      "to": [
+        "report"
+      ],
+      "text": "请根据新版样本表重算，保留超时样本。",
+      "kind": "review",
+      "at": 1760000192000,
+      "reviewOf": 3,
+      "verdict": "revise"
+    },
+    {
+      "by": "report",
+      "to": [
+        "audit"
+      ],
+      "text": "已按新版样本表修订。5 / 8 = 62.5%，包含 1 条超时。",
+      "kind": "done",
+      "at": 1760000239000,
+      "basedOn": [
+        7
+      ]
+    },
+    {
+      "by": "audit",
+      "to": [
+        "report"
+      ],
+      "text": "与更正后的 8 条记录一致，分母没有变化。",
+      "kind": "review",
+      "at": 1760000266000,
+      "reviewOf": 10,
+      "verdict": "accept"
+    },
+    {
+      "by": "root",
+      "to": [
+        "paper"
+      ],
+      "text": "统计表已更新，请重查讨论稿中的完成率。",
+      "kind": "decision",
+      "at": 1760000285000
+    }
+  ],
+  "completed": false
+}
