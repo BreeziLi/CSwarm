@@ -76,6 +76,7 @@ In **任务工作台 → 准备任务包**, check the first batch, author submis
 ## Other ways to work
 
 - Open `dist/swarm.html` to plan a team offline. Edit roles and dependencies, then copy the prompt into Codex.
+- Revisit a saved MCP team with `node dist/cli.js board <swarmId>`. When the live session ends, the read-only offline Web board uses the local SQLite history. Private in-memory teams have no saved board.
 - Run `node dist/cli.js studio --project "/path/to/project"` or open `CSwarm.cmd` on Windows for standalone Studio. Its profile and teams are separate. Model calls require a signed-in profile. Conversational workers start read-only. Review the scope before authorizing any write.
 - [Studio and research guide](docs/workflows.md) · [Optional MCP, isolated worktrees and CLI](docs/mcp.md) · [Architecture](docs/architecture.md)
 

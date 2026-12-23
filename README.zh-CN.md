@@ -76,6 +76,7 @@ node dist/cli.js research --catalog
 ## 其他入口
 
 - **离线编排**。打开 `dist/swarm.html`，编辑角色和依赖，复制指令到 Codex。
+- **回看已保存的 MCP 团队**。运行 `node dist/cli.js board <swarmId>`。实时会话结束后，只读离线看板会从本机 SQLite 加载历史记录。仅保存在内存的私有看板无法回看。
 - **独立工作台**。运行 `node dist/cli.js studio --project "D:/work/my-project"`，Windows 也可双击 `CSwarm.cmd`。工作台使用单独的配置和团队，实际派工需要登录。对话成员默认只读，修改项目前需单独授权。
 - [工作台与科研操作指南](docs/workflows.zh-CN.md) · [可选 MCP 模式、独立工作树与 CLI](docs/mcp.zh-CN.md) · [架构](docs/architecture.md)
 
