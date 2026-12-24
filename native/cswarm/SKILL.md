@@ -10,7 +10,7 @@ description: 在当前 Codex 对话中启动并指挥原生多智能体团队。
 ## 发起
 
 - 从「$cswarm …」「开启蜂群 …」或当前上下文提取实际任务。只有缺少目标且没有在做的任务时，才简短询问要交付什么。仅问用法或只要方案时，不擅自启动实施。
-- 先核对项目规则、现有改动、真实输入和验收标准。沿用用户的权限与限制。用一句话说明分工，随即在同一轮实际启动独立工作，不停在角色表。
+- 先核对项目规则、现有改动、真实输入和验收标准。沿用用户的权限与限制。用一句话说明分工，随即在同一轮实际启动独立工作。**首批派工同时执行下文的右侧看板自动首开**，不要等用户再问。
 - 按当前问题设计角色。可将不含私密数据的简短目标通过标准输入交给此技能目录内的 `scripts/team.cjs` 取得 CSwarm 的候选成员、分工与依赖。例如在 PowerShell 中执行 `'Review a video timeline' | node "<技能目录>/scripts/team.cjs"`，替换为实际绝对路径。中文输入应使用 UTF-8。此工具离线生成建议，不执行任务。目标已明确或环境没有 Node.js 时可直接拆分。
 - 角色随阶段变化。开发按独立模块与回归测试拆分。视频按脚本、分镜、声画、剪辑和成片复核衔接。课业围绕知识讲解、独立解法和评分标准。科研按选题与查新、复现、实验设计、试跑、正式实验、统计反证、写作或投稿阶段调整，保留分母、失败、局限和成本。其他项目按交付物拆分。用户指定的人数、角色与顺序优先于候选模板。
 
@@ -25,17 +25,43 @@ description: 在当前 Codex 对话中启动并指挥原生多智能体团队。
 
 ## 在 Codex 中查看团队
 
-实际组队时，在首批派工的同一阶段立即在 Codex 右侧打开已有的 CSwarm Studio，默认展示交接图。由主控开一次，已有面板则更新同一份状态，子代理不重复开。用户仅咨询、只要方案、要求不开面板或不允许本机服务时跳过。工作台只读展示交接，用户可在「模型策略」保存分工偏好，不能从看板替用户发消息或授权执行。
+实际组队时，主控自动在**当前对话右侧**打开 CSwarm Studio 交接图。每个新团队仅首开一次。子代理、仅咨询、只要方案、用户要求不开面板或不允许本机服务时跳过。已有团队继续、追加要求、切回窗口、派新成员、收尾均只更新原状态。**关闭后保持关闭**，除非用户明确要求重开。看板只读展示交接，用户可在「模型策略」保存分工偏好。
 
 1. 在当前用户私有、非云同步的临时目录或本机项目对话交接目录内，为本队新建独立目录。仅由主控写 `status.json`，用 UTF-8 无 BOM。只写适合展示的简短摘要。不要放进项目、Git 或交付包，不写绝对路径、线程 ID、完整对话、原始资料、私有代码、凭据或内部推理。
-2. 用下面的命令启动随技能打包的看板。替换为实际绝对路径，保留本次进程句柄，异步读取首行地址。使用 PowerShell 的 Start-Process 时隐藏窗口。最后一个参数可省略，只有需要展示且已核验可信、自包含、可公开给本队查看的本地 HTML 时才传入。主控不启动独立登录流程，不修改任何登录或模型配置。
+2. 先确认有 `open_in_codex`、Node.js 和本技能的 `scripts/studio.html`。与派工并行，用以下命令启动看板，保存进程句柄。只传本队首次创建的路径。不要为重试新建目录、删除或重写 `.panel` 标记。仅在需要展示已核验可信、自包含且可供本队查看的本地 HTML 时追加预览路径。
 
 ```text
-node "<技能目录>/scripts/board.cjs" "<私有目录>/status.json" [preview.html]
+node "<技能目录>/scripts/board.cjs" "<私有目录>/status.json" --auto --wait-visible [preview.html]
 ```
 
-3. 确认地址由刚启动的进程返回，指向 `http://127.0.0.1:<端口>/<随机令牌>/native`。有面板能力时调用 `open_in_codex`，传入 `{target:{type:"browser",url:地址},placement:"right"}`，使用原样地址。不要猜地址、转发令牌、分享链接、写入日志或对外暴露端口。没有 Node.js、缺少 `scripts/studio.html`、无法安全写入或打开面板时，在对话里简报真实进度，停止本次未使用的服务。不要声称面板已打开。
-4. 主控在派工、交接、遇阻、复核、用户改要求和收尾时按事实更新文件。先在同目录写完再原子替换，保留事件原顺序，避免无变化时反复写入。面板轮询读取主控快照，无法直接监听原生代理或向其发消息。告诉用户继续在当前 Codex 对话中指挥。服务已退出需要重开时仍用本队文件，重新获取地址。用户关闭看板或不再需要时只停止本队服务。
+3. **启动和调用面板工具连在同一个异步操作里做**。Windows 主窗口隐藏或最小化时，首次投递前最多等待 60 秒，探测失败或超时交由宿主排队。进程尚无输出就继续读取同一进程，不能重启。`suppressed` 表示本队已领取过首开机会，立即结束打开流程。只有刚启动的进程返回下列格式的首行地址时，才将原样地址传给 `open_in_codex` 一次。不要打印、记录、分享或猜测地址，不指定其他对话，不外露端口。可按当前工具名称使用此例，替换两个绝对路径。
+
+```js
+// @exec: {"yield_time_ms": 1}
+// PowerShell 示例。路径使用正斜杠，其他 shell 按各自的规则引用路径。
+const quote = path => "'" + path.replaceAll("'", "''") + "'"
+const command = "node " + quote("<技能目录>/scripts/board.cjs") + " " + quote("<私有目录>/status.json") + " --auto --wait-visible"
+const start = await tools.exec_command({cmd:command,login:false,yield_time_ms:1000})
+const sid = start.session_id
+let line = start.output
+if (sid && !line && typeof notify === "function") notify({sid})
+for (let i=0; sid && !line.includes("\n") && i<16; i++) {
+  const next = await tools.write_stdin({session_id:sid,chars:"",yield_time_ms:5000})
+  line += next.output
+  if (next.exit_code != null) break
+}
+const url = line.split(/\r?\n/)[0].trim()
+const match = /^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})\/[a-f0-9]{36}\/native$/.exec(url)
+if (url === "suppressed") text("本队不再自动打开")
+else if (match && Number(match[1]) >= 1024 && Number(match[1]) <= 65535) {
+  const result = await tools.mcp__codex_app__open_in_codex({target:{type:"browser",url},placement:"right"})
+  text({sid,requested:!result.isError})
+} else text({sid,requested:false})
+```
+
+4. 收取异步结果。首批派工后用 `node "<技能目录>/scripts/board.cjs" "<私有目录>/status.json" --panel-status` 核实，必要时在下次交接再查一次。状态只记录曾到达的最高阶段。`none` 尚未发出地址，`issued` 已发出地址，`connected` 已请求页面，`loaded` 已渲染，`visible` 页面曾报告可见。工具接受或返回 `queued` 时只能说已请求，不能声称用户已看到。回执缺失、标签消失或失焦都不能推断关闭原因，**一律不要自动补弹**。排队中保留服务，切回对话由宿主展示。工具不可用、确认失败或无法安全启动时，简报进度并停止本次未使用的服务，不改变配置或登录。
+5. 主控在派工、交接、遇阻、复核、用户改要求和收尾时按事实更新文件。先在同目录写完再原子替换，保留事件原顺序，避免无变化时反复写入。面板轮询读取主控快照，无法直接监听原生代理或向其发消息。继续在当前 Codex 对话中指挥。
+6. 用户表示关闭或不再需要时，取消等待中的打开操作，只停止本队服务。首开还在等待或排队时，复用这次请求，不能再发第二次。**仅当用户明确要求「重新打开看板」且无待处理请求**，才可复用本队仍有效的原地址，或用同一状态文件手动运行 `node "<技能目录>/scripts/board.cjs" "<私有目录>/status.json" --reopen` 并向右侧投递一次。手动重开不会恢复自动首开机会。不要用裸命令绕过首开保护。
 
 以下 JSON 仅示范格式。根据实际角色和已经发生的交接填写，不要把示例事件当成进度。
 

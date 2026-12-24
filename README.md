@@ -6,18 +6,19 @@
 [![License](https://img.shields.io/badge/license-Apache%202.0-167d71)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%E2%89%A522.13-334155)](https://nodejs.org/)
 
-**Give Codex a goal. Split the work across specialists. See which conclusions need another look when the inputs change.**
+**Build software with a team in Codex.** Split a feature across design, implementation, testing and documentation. When a requirement changes, see who is still working from the old version.
 
 ```text
-$cswarm Reproduce the baseline. Have one person check the dataset, another
-rebuild the results table, and an independent reviewer check every denominator.
+$cswarm Make CSwarm's team panel open automatically on the right.
+Have @spec define the behavior, @dev build it, @audit test it independently
+and @docs update the README.
 ```
 
-Keep working in the same conversation. Ask `@data` about an outlier, send a correction to the writer, or ask the coordinator to check a revision. On supported Codex desktop builds, the handoff graph opens beside the conversation. The Studio interface is currently in Chinese.
+Halfway through, add one requirement in the same chat. “If I close the panel, keep it closed when I resume work.” The developer updates the code and the tests pass. Ready to ship?
 
-![Studio replay of a corrected dataset, an updated calculation and an outdated draft](docs/assets/cswarm-demo.gif)
+![CSwarm building its own side panel, from a changed requirement to a code revision and an outdated README](docs/assets/cswarm-demo.gif)
 
-**Try the example.** One timeout changes a result from **6/8 to 5/8**. The analyst corrects the table, but the discussion still says 75%. The review panel flags the draft and links to the updated table. This recording uses [synthetic events](examples/review.json). [View a still](docs/assets/cswarm-review.png).
+**One detail is still wrong.** The README delivered at #5 tells users to say “continue” to reopen the panel. In **复盘** (review), the **上游有变** badge flags that draft. Click **#10 检查上游** to see the revised behavior, then ask `@docs` to change the instruction to “reopen the panel.” The recording uses [synthetic project events](examples/review.json) and the Chinese Studio UI. [View a still](docs/assets/cswarm-review.png).
 
 ## Get started
 
@@ -38,6 +39,8 @@ pnpm run build
 node scripts/install-skill.mjs
 node scripts/install-skill.mjs --check
 ```
+
+**The right panel.** On supported Codex desktop builds, the coordinator requests the handoff graph once when a new team starts. Close it and it stays closed when work resumes. Say “reopen the panel” to bring it back. On Windows, if the app is hidden or minimized, the first request waits up to 60 seconds before entering the Codex queue. The team continues working in the meantime.
 
 The installer uses `$CODEX_HOME/skills/cswarm` or `~/.codex/skills/cswarm`. It leaves your login and configuration alone. After rebuilding, inspect differences with `--check`. Run `node scripts/install-skill.mjs --update` to back up the old skill under `cswarm-backups` in the same Codex home and install the build. Unexpected files or links stop the update.
 

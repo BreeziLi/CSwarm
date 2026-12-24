@@ -4,11 +4,24 @@ const fs = require('node:fs'), http = require('node:http'), path = require('node
 const {loadRouting,saveRouting,localFilePath,studioFilePath,readStudioFile}=require('../../../src/studio/preferences.ts');
 const {z}=require('zod');
 const {catalogSchema,routingProblem,routingSchema}=require('../../../src/studio/routing.ts');
+const {claimPanel,panelStatus}=require('../../../src/studio/native-panel.ts');
 const token = require('node:crypto').randomBytes(18).toString('hex');
-const [file, preview, output] = process.argv.slice(2);
-const archive = preview === '--export';
-if (!file || !file.endsWith('.json') || (archive ? !output || !/\.html$/i.test(output) : preview && !/\.html$/i.test(preview)))
-  throw new Error('Usage: node board.cjs status.json [preview.html]');
+const [file, ...args] = process.argv.slice(2);
+const archive = args[0] === '--export';
+const automatic = args[0] === '--auto';
+const reopen = args[0] === '--reopen';
+const inspect = args[0] === '--panel-status';
+if (automatic || reopen || archive || inspect) args.shift();
+const waitVisible = automatic && args[0] === '--wait-visible';
+if (waitVisible) args.shift();
+const [preview] = args;
+if (!file?.endsWith('.json') || args.length > 1 || (inspect && args.length) ||
+    (archive && !preview) || (args.length && !/\.html$/i.test(preview)))
+  throw new Error('Usage: node board.cjs status.json [--auto [--wait-visible] [preview.html] | --reopen [preview.html] | --panel-status | --export output.html | preview.html]');
+if (inspect) {
+  console.log(panelStatus(file));
+  process.exit(0);
+}
 // Only copy fields used by the viewer. Coordinator metadata is private.
 const optionalText=z.string().nullish();
 const snapshotSchema=z.object({
@@ -48,6 +61,7 @@ function read() {
 }
 const initial = read();
 if(archive){
+ const output=preview;
  const data = JSON.stringify({...JSON.parse(initial),preview:false}).replaceAll('<','\\u003c');
  const page=fs.readFileSync(path.join(__dirname,'studio.html'),'utf8')
    .replace("connect-src 'self';frame-src 'self'", "connect-src 'none';frame-src 'none'");
@@ -56,7 +70,10 @@ if(archive){
  fs.writeFileSync(studioFilePath(output),result,{flag:'wx',mode:0o600});
  process.exit(0);
 }
-let last=Date.now(), origin;
+const template=path.join(__dirname,'studio.html');
+const html=fs.readFileSync(template);
+if(!html.length)throw Error('Empty Studio template');
+let last=Date.now(), origin, record;
 const server=http.createServer(async (req,res)=>{
  const send=(code,type='text/plain',body='',isolated=false)=>{
   const policy="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'; "+
@@ -70,6 +87,11 @@ const server=http.createServer(async (req,res)=>{
   const route=req.url.slice(token.length+2);
   const site=req.headers['sec-fetch-site'];
   if(site && site!=='same-origin' && !(route==='native' && site==='none'))return send(403);
+  if((route==='panel/loaded'||route==='panel/visible') && req.method==='POST'){
+   if(req.headers.origin!==origin || req.headers['x-cswarm-panel']!=='1')return send(403);
+   record?.(route==='panel/visible'?'visible':'loaded');
+   return send(204);
+  }
   if(route==='routing' && req.method==='POST'){
    if(req.headers.origin!==origin || req.headers['content-type']!=='application/json'||req.headers['x-cswarm-settings']!=='1')return send(403);
    const chunks=[];let length=0;
@@ -90,7 +112,12 @@ const server=http.createServer(async (req,res)=>{
    }catch{return send(400)}
   }
   if(req.method!=='GET')return send(404);
-  if(route==='native'){last=Date.now();return send(200,'text/html',fs.readFileSync(path.join(__dirname,'studio.html')))}
+  if(route==='native'){
+   last=Date.now();
+   send(200,'text/html',html);
+   try { record?.('connected'); } catch { /* Receipts must not interrupt display. */ }
+   return;
+  }
   if(route==='data'){last=Date.now();return send(200,'application/json',read())}
   if(route==='preview' && hasPreview()){
    if(req.headers['sec-fetch-dest'] && req.headers['sec-fetch-dest']!=='iframe')return send(403);
@@ -100,9 +127,29 @@ const server=http.createServer(async (req,res)=>{
  }catch{return send(503)}
 });
 const {listenInBrowser}=require('../../../src/studio/listen.ts');
-listenInBrowser(server).then(address=>{
- origin=address;
+async function start(){
+ if(automatic && fs.lstatSync(studioFilePath(file+'.panel'),{throwIfNoEntry:false})){
+  console.log('suppressed');
+  return;
+ }
+ if(waitVisible)await require('../../../src/studio/desktop-window.ts').waitForDesktop();
+ origin=await listenInBrowser(server);
+ // Explicit opens also consume a still-pending automatic launch. The bare
+ // server command stays read-only for standalone use.
+ if(automatic || reopen){
+  record=claimPanel(file);
+  if(automatic && !record){
+   server.close();
+   console.log('suppressed');
+   return;
+  }
+ }
  console.log(origin+'/'+token+'/native');
+}
+start().catch(error=>{
+ server.close();
+ console.error(error.message);
+ process.exitCode=1;
 });
 const started=Date.now();
 setInterval(()=>{if(Date.now()-last>45*60000||Date.now()-started>8*3600000)process.exit(0)},60000).unref();

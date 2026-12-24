@@ -714,6 +714,23 @@ if (archive || (location.hostname==="127.0.0.1" && /^\/[a-f0-9]{36}\/native$/.te
   badge.disabled=true;
   badge.querySelector("span").setAttribute("aria-live","polite");
   $("project").disabled=true;
+  let panelRendered=false;
+  async function reportPanel(path){
+    try {
+      await fetch(path,{
+        method:"POST",mode:"same-origin",redirect:"error",keepalive:true,
+        headers:{"x-cswarm-panel":"1"}
+      });
+    }catch{
+      // Panel acknowledgement is optional and must not interrupt data polling.
+    }
+  }
+  function onPanelVisible(){
+    if(document.visibilityState!=="visible")return;
+    document.removeEventListener("visibilitychange",onPanelVisible);
+    window.removeEventListener("pageshow",onPanelVisible);
+    void reportPanel("panel/visible");
+  }
   async function syncNative(){
     try {
       const res=archive?null:await fetch("data",{cache:"no-store"});
@@ -730,6 +747,15 @@ if (archive || (location.hostname==="127.0.0.1" && /^\/[a-f0-9]{36}\/native$/.te
       if(!badge.classList.contains("connected")){
         badge.querySelector("span").textContent=archive?"会话回放":"Codex 对话";
         badge.classList.add("connected","on");
+      }
+      if(!archive&&!panelRendered){
+        panelRendered=true;
+        if(document.visibilityState==="visible")onPanelVisible();
+        else {
+          document.addEventListener("visibilitychange",onPanelVisible);
+          window.addEventListener("pageshow",onPanelVisible);
+          void reportPanel("panel/loaded");
+        }
       }
     }catch{
       $("loadingBoard").querySelector("span").textContent="连接中断，正在重新读取本机团队进度…";

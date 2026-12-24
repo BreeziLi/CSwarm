@@ -6,18 +6,18 @@
 [![License](https://img.shields.io/badge/license-Apache%202.0-167d71)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%E2%89%A522.13-334155)](https://nodejs.org/)
 
-**在 Codex 对话里组队。谁交付了哪一版，谁做过复核，数据改动后哪些结论需要重查，都能沿着交接记录找到。**
+**在 Codex 里组队做项目。** 让成员分头实现功能、写测试、改文档。需求变了，打开交接图看看谁还在用旧版本。
 
 ```text
-$cswarm 帮我复现论文基线。让 @data 检查样本，@report 重算结果表，
-再由独立复核者逐项核对分母。只读分析，不启动云实验。
+$cswarm 给 CSwarm 加一个自动打开的右侧看板。
+让 @spec 定义交互，@dev 实现，@audit 独立测试，@docs 更新 README。
 ```
 
-接下来直接在同一段对话里说「@data 检查第 7 条超时样本，通知统计员重算」。支持侧栏的 Codex 桌面端可以在对话旁打开团队关系图。
+开发到一半，在同一段对话里补一句「用户关掉看板后，继续任务也不要再弹」。开发改完，测试通过，就能发布了吗？
 
-![CSwarm 工作台演示：更正样本、重算统计表、定位过期讨论稿](docs/assets/cswarm-demo.gif)
+![用 CSwarm 开发右侧看板，追踪需求变更、代码修订和遗漏的 README](docs/assets/cswarm-demo.gif)
 
-**试试找出这份报告的问题。** 一个超时样本让完成率从 **6/8 变成 5/8**。统计表已经改成 62.5%，讨论稿仍写着 75%。打开「复盘」，排在最前面的就是仍需检查的讨论稿。点击「检查上游」可以找到更新后的表格。[合成样例数据](examples/review.json) · [静态截图](docs/assets/cswarm-review.png)
+**还差一处。** 第 5 条消息里交付的 README 还在教用户说「继续」来重开看板。打开「复盘」，文档旁的「上游有变」会提醒你重新核对。点「#10 检查上游」就能看到新版行为，再让 `@docs` 改成「重新打开看板」。[模拟项目数据](examples/review.json) · [复盘截图](docs/assets/cswarm-review.png)
 
 ## 快速开始
 
@@ -30,7 +30,7 @@ pnpm install --frozen-lockfile --ignore-scripts
 pnpm run build
 ```
 
-**先离线体验。** 双击打开 `dist/demo.html`，无需登录或调用模型。在「复盘」中点「#5 交付」，再切回「复盘」，查看当时有哪些证据。点「回到最新」对比更正后的状态。
+**先离线体验。** 双击 `dist/demo.html` 回放上述模拟项目，无需登录或调用模型。在「复盘」中点「#5 交付」，再切回「复盘」查看当时的版本。点「回到最新」对比需求变更后的结果。
 
 **安装到日常 Codex。** 在仓库根目录运行以下命令，新开对话，用 `$cswarm` 加任务目标即可组队。
 
@@ -38,6 +38,8 @@ pnpm run build
 node scripts/install-skill.mjs
 node scripts/install-skill.mjs --check
 ```
+
+**右侧看板。** 支持侧栏的 Codex 桌面端会在新团队首次派工时请求打开关系图。同一团队只自动打开一次。关闭后继续任务不会重弹，想再看时说「重新打开看板」。Windows 主窗口隐藏或最小化时，首开最多等 60 秒，再交给 Codex 排队。团队可同时工作。
 
 默认安装到 `~/.codex/skills/cswarm`。若设置了绝对路径 `CODEX_HOME`，则使用该目录下的 `skills/cswarm`。安装器保留现有登录和配置。更新源码并重新构建后，先用 `--check` 查看差异，再执行 `node scripts/install-skill.mjs --update`。旧版会备份到相同 Codex 主目录的 `cswarm-backups` 下。遇到未知文件或链接会暂停更新。
 
