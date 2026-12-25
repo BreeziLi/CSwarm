@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>CSwarm · Swarm mode for Codex</title>
+<meta name="description" content="Try a Codex team handoff. Follow four subagents through a feature change and see which approved work needs a second look. No account or model calls in this replay.">
+<link rel="canonical" href="https://breezili.github.io/CSwarm/">
+<meta property="og:type" content="website"><meta property="og:title" content="CSwarm · Swarm mode for Codex">
+<meta property="og:description" content="Tests passed. Is the README still right? Follow a Codex team's handoffs in a 12-event interactive replay.">
+<meta property="og:image" content="https://breezili.github.io/CSwarm/preview.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="mark.svg"><link rel="stylesheet" href="site.css">
+<script src="site.js" defer></script>
+</head>
+<body>
+<div class="top">
+<header><a class="word" href="./"><img width="38" height="38" src="mark.svg" alt="">CSwarm</a>
+<nav><button id="lang">中文</button><a class="repo" href="https://github.com/BreeziLi/CSwarm">GitHub ↗</a></nav></header>
+<main>
+<section class="hero">
+<div class="pitch">
+<p class="eyebrow"><i></i><span data-zh="Codex 蜂群模式">Swarm mode for Codex</span></p>
+<h1 data-zh="一句话，">One prompt.</h1><p class="h1" data-zh="带一支 AI 团队。">Four teammates.</p>
+<p class="desc" data-zh="在同一段 Codex 对话里，让设计、开发、测试和文档各自开工。需求变了，沿着交接记录找出谁还在用旧版。">Give design, code, tests and docs to different agents in one Codex conversation. When the plan changes, trace who’s still working from the old version.</p>
+<div class="actions"><a href="#replay" class="primary" data-zh="试试交接回放 ↓">Try the replay ↓</a><a class="guide" data-zh="安装到 Codex ↗" href="https://github.com/BreeziLi/CSwarm#get-started">Install in Codex ↗</a></div>
+</div>
+<div class="cast">
+<div class="photo"><img src="crew.jpg" width="1920" height="1080" alt="Four CSwarm robots" data-alt="CSwarm 的四个机器人"></div>
+<div class="roles"><span data-zh="产品设计">Design</span><span data-zh="功能开发">Code</span><span data-zh="独立测试">Test</span><span data-zh="文档维护">Docs</span></div>
+<button id="play"><span class="playicon">▶</span><span data-zh="观看宣传片">Watch the film</span><small data-zh="00:48">00:48 · 中文</small></button>
+</div>
+</section></main>
+</div>
+<section id="replay">
+<div class="kicker"><span data-zh="交接回放">Handoff replay</span><span data-zh="模拟项目 · 无需登录或调用模型">Sample project · No login or model calls</span></div>
+<h2 data-zh="测试过了，能发布了吗？">Tests passed. Ready to ship?</h2>
+<div class="steps" role="group" aria-label="Replay steps">
+<button data-stage="0" aria-pressed="true"><b>01</b><span data-zh="首版通过">First review</span></button>
+<button data-stage="1" aria-pressed="false"><b>02</b><span data-zh="需求变更">New request</span></button>
+<button data-stage="2" aria-pressed="false"><b>03</b><span data-zh="检查交付">Check handoffs</span></button>
+</div>
+<div class="scene">
+<div class="context"><div id="event"></div><h3 id="headline"></h3><p id="story"></p>
+<button id="next"></button></div>
+<div class="trace" aria-live="polite">
+<div class="row"><div class="owner"><strong>@dev</strong><span id="codeid"></span></div><p id="code"></p></div>
+<div class="thread"><svg viewBox="0 0 36 42" width="36" height="42" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 0V12Q10 21 20 21H34M10 21V42"/></svg><span id="dep"></span></div>
+<div class="row bottom"><div class="owner"><strong>@docs</strong><span id="docid"></span></div><p id="doc"></p></div>
+</div></div>
+<div class="under"><a href="demo.html" data-zh="打开原始看板，查看全部 12 条记录 ↗">Open the full board · 12 events in Chinese ↗</a><a href="https://github.com/BreeziLi/CSwarm/blob/main/examples/review.json" data-zh="查看示例数据 ↗">View sample data ↗</a></div>
+</section>
+<section class="finish"><div><h2 data-zh="在自己的项目里试试。">Bring your own task.</h2>
+<p data-zh="实际派工需要支持技能和子智能体的 Codex 会话。成员可以分别设置模型和思考强度，多人协作可能增加用量。">Live teams require a Codex session with skills and subagents. You can choose models and reasoning effort per role. Multiple agents may increase usage.</p></div>
+<div class="go"><a class="primary guide" href="https://github.com/BreeziLi/CSwarm#get-started" data-zh="查看安装步骤 ↗">Get started ↗</a>
+<a href="https://github.com/BreeziLi/CSwarm" data-zh="在 GitHub 收藏 CSwarm ☆">Star CSwarm on GitHub ☆</a></div></section>
+<footer><span>CSwarm · <a href="LICENSE.txt">Apache-2.0</a></span><span><span data-zh="基于">Built on</span> <a href="https://github.com/Anthemy/codex-swarm">Anthemy/codex-swarm</a> · <a href="zod-license.txt">Zod MIT</a></span></footer>
+<dialog><form method="dialog"><button data-zh="关闭 ×">Close ×</button></form><video playsinline controls preload="none" poster="preview.jpg" aria-label="CSwarm, 48 seconds, Chinese text and music"></video></dialog>
+</body></html>
